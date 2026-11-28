@@ -150,3 +150,21 @@ def encontrar_buracos(leituras: Iterable[Leitura], limite_s: int = BURACO_S) -> 
         if dif > limite_s:
             buracos.append((anterior.ts, atual.ts, dif))
     return buracos
+
+
+def ler_csv(caminho: str) -> List[Leitura]:
+    """Lê o CSV salvo. Arquivo inexistente = lista vazia. Arquivo estragado levanta ValueError com a linha."""
+    if not os.path.exists(caminho):
+        return []
+    leituras: List[Leitura] = []
+    with open(caminho, newline="", encoding="utf-8") as f:
+        leitor = csv.DictReader(f)
+        if tuple(leitor.fieldnames or ()) != COLUNAS:
+            raise ValueError(f"{caminho}: cabeçalho inesperado {leitor.fieldnames}, esperado {list(COLUNAS)}")
+        for linha in leitor:
+            try:
+                leituras.append(Leitura(int(linha["ts_utc"]), float(linha["temp_c"]),
+                                        float(linha["umid_pct"]), int(linha["ldr"])))
+            except (TypeError, ValueError):
+                raise ValueError(f"{caminho}: linha {leitor.line_num} inválida: {linha}") from None
+    return sorted(leituras, key=lambda l: l.ts)
