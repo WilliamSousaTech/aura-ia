@@ -57,3 +57,7 @@ class Leitura:
     temp_c: float
     umid_pct: float
     ldr: int         # 0..4095; mais luz = número maior (a inversão já é feita no firmware)
+
+
+class ErroFirebase(Exception):
+    """Falha de rede, login ou leitura. A mensagem nunca inclui token, senha ou URL."""
