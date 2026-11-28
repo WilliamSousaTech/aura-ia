@@ -236,3 +236,16 @@ def ler_csv_atividades(caminho: str) -> List[Aviso]:
             except (TypeError, ValueError):
                 raise ValueError(f"{caminho}: linha {leitor.line_num} inválida: {linha}") from None
     return sorted(avisos)
+
+
+def escrever_csv_atividades(caminho: str, avisos: Iterable[Aviso]) -> None:
+    pasta = os.path.dirname(caminho)
+    if pasta:
+        os.makedirs(pasta, exist_ok=True)
+    temporario = caminho + ".tmp"
+    with open(temporario, "w", newline="", encoding="utf-8") as f:
+        escritor = csv.writer(f)
+        escritor.writerow(COLUNAS_ATIVIDADES)
+        for ts, nome in sorted(avisos):
+            escritor.writerow([ts, nome])
+    os.replace(temporario, caminho)
