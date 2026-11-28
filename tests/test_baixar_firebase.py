@@ -308,3 +308,84 @@ def test_principal_csv_estragado_aborta_sem_baixar(tmp_path, monkeypatch):
     assert bf.principal(["--saida", str(ruim), "--saida-atividades", str(tmp_path / "a.csv")], http) == 1
     assert http.chamadas == []
     assert ruim.read_text(encoding="utf-8") == "a,b\n1,2\n"
+
+
+# ---------- relatos de atividade ----------
+def aviso(ts, nome="estudo"):
+    return str(ts), {"atividade": nome}
+
+
+def test_parse_atividades_ordena_e_aceita_nomes_validos():
+    d = dict([aviso(TS0 + 60, "academia"), aviso(TS0, "estudo"), aviso(TS0 + 5, "se_arrumar")])
+    avisos, descartados = bf.parse_atividades(d)
+    assert avisos == [(TS0, "estudo"), (TS0 + 5, "se_arrumar"), (TS0 + 60, "academia")] and descartados == 0
+
+
+@pytest.mark.parametrize("chave, valor", [
+    ("abc", {"atividade": "estudo"}),                       # chave não numérica
+    ("12345", {"atividade": "estudo"}),                     # ts de relógio errado
+    (str(TS0), {"atividade": "Estudo"}),                    # maiúscula
+    (str(TS0), {"atividade": "estudo agora"}),              # espaço
+    (str(TS0), {"atividade": ""}),
+    (str(TS0), {"atividade": "x" * 41}),
+    (str(TS0), {"atividade": 7}),
+    (str(TS0), {"outro": "estudo"}),
+    (str(TS0), "estudo"),
+    (str(TS0), None),
+])
+def test_parse_atividades_descarta_so_o_ruim(chave, valor):
+    d = dict([aviso(TS0 + 1, "faculdade")])
+    d[chave] = valor
+    avisos, descartados = bf.parse_atividades(d)
+    assert avisos == [(TS0 + 1, "faculdade")] and descartados == 1
+
+
+@pytest.mark.parametrize("vazio", [None, {}])
+def test_parse_atividades_pasta_vazia(vazio):
+    assert bf.parse_atividades(vazio) == ([], 0)
+
+
+def test_parse_atividades_formato_inesperado():
+    with pytest.raises(ErroFirebase):
+        bf.parse_atividades(["estudo"])
+
+
+def test_mesclar_atividades_sem_duplicar_e_mantendo_o_salvo():
+    salvos = [(TS0, "estudo")]
+    novos = [(TS0, "academia"), (TS0 + 9, "jantar_dormir")]
+    assert bf.mesclar_atividades(salvos, novos) == [(TS0, "estudo"), (TS0 + 9, "jantar_dormir")]
+
+
+def test_csv_de_atividades_ida_e_volta_ordenado(tmp_path):
+    caminho = str(tmp_path / "pasta" / "a.csv")
+    bf.escrever_csv_atividades(caminho, [(TS0 + 5, "estudo"), (TS0, "academia")])
+    assert bf.ler_csv_atividades(caminho) == [(TS0, "academia"), (TS0 + 5, "estudo")]
+    assert not (tmp_path / "pasta" / "a.csv.tmp").exists()
+
+
+def test_csv_de_atividades_inexistente_cabecalho_errado_e_linha_ruim(tmp_path):
+    assert bf.ler_csv_atividades(str(tmp_path / "nao_existe.csv")) == []
+    errado = tmp_path / "e.csv"
+    errado.write_text("a,b\n1,2\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="cabeçalho"):
+        bf.ler_csv_atividades(str(errado))
+    ruim = tmp_path / "r.csv"
+    ruim.write_text(f"ts_utc,atividade\n{TS0},estudo\n{TS0 + 1},Nome Errado\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="linha 3"):
+        bf.ler_csv_atividades(str(ruim))
+
+
+def test_csv_de_atividades_e_lido_pelo_gerador_do_corpus(tmp_path):
+    """O contrato entre o baixador e o treino: as mesmas duas colunas."""
+    from ia.gerador_corpus import ler_relatos_csv
+    caminho = str(tmp_path / "a.csv")
+    bf.escrever_csv_atividades(caminho, [(TS0, "estudo"), (TS0 + 5, "nao_existe_na_rotina")])
+    assert ler_relatos_csv(caminho, ["estudo", "academia"]) == [(TS0, "estudo")]
+
+
+def test_baixar_atividades_pede_tudo_com_a_chave_codificada():
+    http = HttpFalso((200, dict([aviso(TS0)])))
+    avisos, descartados = bf.baixar_atividades("meu-banco.firebaseio.com/", "T/K?", http)
+    metodo, url, _ = http.chamadas[0]
+    assert metodo == "GET" and url == "https://meu-banco.firebaseio.com/atividades.json?auth=T%2FK%3F"
+    assert avisos == [(TS0, "estudo")] and descartados == 0
