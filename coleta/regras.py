@@ -36,3 +36,20 @@ _ADJ_LUZ = {"baixa": "pouco iluminado", "media": "com luz moderada", "alta": "be
 
 def _juntar(partes: list[str]) -> str:
     return partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " e " + partes[-1]
+
+
+def acoes_recomendadas(temp_cat: str, umid_cat: str, luz_cat: str) -> list[str]:
+    acoes: list[str] = []
+    if temp_cat == "quente":
+        acoes.append("ventilar o ambiente")
+    elif temp_cat == "muito_quente":
+        acoes.append("ligar o ventilador e beber água")
+    if umid_cat == "seca" and "beber água" not in " ".join(acoes):
+        acoes.append("beber água")
+    if umid_cat == "umida":
+        acoes.append("abrir uma janela")
+    if luz_cat == "baixa":
+        acoes.append("acender uma luz")
+    if luz_cat == "alta" and temp_cat != "amena":
+        acoes.append("fechar a cortina")
+    return acoes
