@@ -168,3 +168,17 @@ def ler_csv(caminho: str) -> List[Leitura]:
             except (TypeError, ValueError):
                 raise ValueError(f"{caminho}: linha {leitor.line_num} inválida: {linha}") from None
     return sorted(leituras, key=lambda l: l.ts)
+
+
+def escrever_csv(caminho: str, leituras: Iterable[Leitura]) -> None:
+    """Grava o CSV inteiro de forma segura: escreve num temporário e troca, para não deixar arquivo pela metade."""
+    pasta = os.path.dirname(caminho)
+    if pasta:
+        os.makedirs(pasta, exist_ok=True)
+    temporario = caminho + ".tmp"
+    with open(temporario, "w", newline="", encoding="utf-8") as f:
+        escritor = csv.writer(f)
+        escritor.writerow(COLUNAS)
+        for l in sorted(leituras, key=lambda x: x.ts):
+            escritor.writerow([l.ts, ts_para_local(l.ts), f"{l.temp_c:.1f}", f"{l.umid_pct:.1f}", l.ldr])
+    os.replace(temporario, caminho)
