@@ -134,3 +134,8 @@ def mesclar(existentes: Iterable[Leitura], novas: Iterable[Leitura]) -> List[Lei
 
 def ultimo_ts(leituras: Iterable[Leitura]) -> Optional[int]:
     return max((l.ts for l in leituras), default=None)
+
+
+def ts_para_local(ts: int) -> str:
+    """'2023-11-14 19:13:20' para o ts em UTC convertido para UTC-3."""
+    return datetime.fromtimestamp(ts, tz=FUSO_LOCAL).strftime("%Y-%m-%d %H:%M:%S")
