@@ -203,3 +203,93 @@ def test_um_segundo_antes_do_limite_nao_renova():
     rel.t += fr.VALIDADE_TOKEN_S - 1
     c.ultima_leitura()
     assert http.metodos() == ["POST", "GET", "GET"]
+
+
+def test_relogio_que_anda_para_tras_renova():
+    rel = Relogio()
+    http = Roteiro(login_ok("T1"), (200, "null"), login_ok("T2"), (200, "null"))
+    c = cliente(http, rel)
+    c.ultima_leitura()
+    rel.t -= 5
+    c.ultima_leitura()
+    assert http.metodos() == ["POST", "GET", "POST", "GET"]
+
+
+def test_validade_do_token_e_menor_que_a_do_firebase():
+    assert fr.VALIDADE_TOKEN_S < 3600
+
+
+def test_401_faz_novo_login_e_repete_uma_vez():
+    http = Roteiro(login_ok("T1"), (401, '{"error":"Auth token is expired"}'), login_ok("T2"), (200, banco_leituras(T0)))
+    leitura = cliente(http).ultima_leitura()
+    assert leitura == Leitura(T0, 27.0, 50.0, 100)
+    assert http.metodos() == ["POST", "GET", "POST", "GET"]
+    assert http.consulta(1)["auth"] == ["T1"] and http.consulta(3)["auth"] == ["T2"]
+
+
+def test_401_duas_vezes_levanta_erro_sem_laco():
+    http = Roteiro(login_ok(), (401, '{"error":"Permission denied"}'), login_ok(), (401, '{"error":"Permission denied"}'))
+    with pytest.raises(ErroFirebase, match=r"leitura falhou: HTTP 401 \(Permission denied\)"):
+        cliente(http).ultima_leitura()
+    assert len(http.chamadas) == 4
+
+
+def test_401_no_put_repete_o_mesmo_corpo():
+    http = Roteiro(login_ok("T1"), (401, '{"error":"x"}'), login_ok("T2"), (200, '{"atividade":"estudo"}'))
+    c = cliente(http)
+    assert c.registrar_atividade("estudo", VALIDAS) == T0
+    assert http.chamadas[1][2] == http.chamadas[3][2] == {"atividade": "estudo"}
+    assert http.chamadas[1][0] == http.chamadas[3][0] == "PUT"
+
+
+def test_login_recusado_nao_tenta_ler_e_nao_guarda_token():
+    http = Roteiro((400, '{"error":{"message":"INVALID_LOGIN_CREDENTIALS"}}'), login_ok(), (200, "null"))
+    c = cliente(http)
+    with pytest.raises(ErroFirebase, match="login falhou: HTTP 400"):
+        c.ultima_leitura()
+    assert http.metodos() == ["POST"]
+    assert c.ultima_leitura() is None            # na próxima tentativa faz login de novo
+    assert http.metodos() == ["POST", "POST", "GET"]
+
+
+def test_login_falhando_no_meio_do_retry_nao_deixa_token_velho():
+    http = Roteiro(login_ok("T1"), (401, "{}"), (500, '{"error":"x"}'), login_ok("T2"), (200, "null"))
+    c = cliente(http)
+    with pytest.raises(ErroFirebase, match="login falhou"):
+        c.ultima_leitura()
+    assert c.ultima_leitura() is None
+    assert http.consulta(4)["auth"] == ["T2"]
+
+
+def test_erro_5xx_nao_repete():
+    http = Roteiro(login_ok(), (503, '{"error":"Service unavailable"}'))
+    with pytest.raises(ErroFirebase, match=r"HTTP 503 \(Service unavailable\)"):
+        cliente(http).ultima_leitura()
+    assert len(http.chamadas) == 2
+
+
+def test_erro_de_rede_sobe_sem_a_url():
+    http = Roteiro(login_ok(), ErroFirebase("sem conexão com o Firebase (confira a internet)"))
+    with pytest.raises(ErroFirebase, match="sem conexão") as e:
+        cliente(http).ultima_leitura()
+    assert TOKEN not in str(e.value) and HOST not in str(e.value)
+
+
+def test_resposta_que_nao_e_json_nao_vira_banco_vazio():
+    http = Roteiro(login_ok(), (200, "<html>Bad gateway</html>"))
+    with pytest.raises(ErroFirebase, match="não é JSON"):
+        cliente(http).ultima_leitura()
+
+
+# ======================================================================================
+# ultima_leitura
+# ======================================================================================
+def test_ultima_leitura_pega_a_mais_nova_mesmo_fora_de_ordem():
+    http = Roteiro(login_ok(), (200, banco_leituras(T0 + 120, T0, T0 + 60)))
+    assert cliente(http).ultima_leitura().ts == T0 + 120
+
+
+def test_ultima_leitura_campos():
+    corpo = json.dumps({str(T0): leitura_json(T0, temp=28.5, umid=61.0, ldr=2300)})
+    leitura = cliente(Roteiro(login_ok(), (200, corpo))).ultima_leitura()
+    assert leitura == Leitura(T0, 28.5, 61.0, 2300)
