@@ -319,3 +319,53 @@ def _r_rotina(ctx: Optional[dict]) -> str:
     else:
         depois = "Não há nada previsto nos próximos dias."
     return _juntar_frases(_frase_agora(ctx, sempre=True), depois)
+
+
+_TEXTO_HISTORICO = (
+    "Ainda não sei comparar com o que é normal para esta hora, resumir o dia nem prever o que vem. "
+    "Isso precisa de vários dias de leituras guardadas, e esta versão provisória não usa o histórico."
+)
+_TEXTO_SAUDACAO = ("Oi! Posso falar da temperatura, da umidade, da luz e da sua rotina. "
+                   "Pergunte, por exemplo: \"está calor?\" ou \"o que devo fazer agora?\".")
+_TEXTO_DESCONHECIDA = ("Não entendi bem a pergunta. Nesta versão provisória eu respondo sobre temperatura, "
+                       "umidade, luz, o que fazer agora e a sua rotina.")
+_TEXTO_VAZIO = "Digite ou fale uma pergunta, por exemplo: \"está calor?\"."
+_SENSORES = ("temperatura", "umidade", "luz", "ambiente")
+
+
+def _incerteza(usou_sensor: bool) -> str:
+    base = "Resposta por regras, não pelo modelo treinado."
+    if not usou_sensor:
+        return base
+    return (f"{base} DHT11: erro típico de ±{es.INCERTEZA_SENSOR['temp_c']:g} °C e "
+            f"±{es.INCERTEZA_SENSOR['umid_pct']:g} % de umidade.")
+
+
+def responder(texto, estado: dict, cfg: dict) -> dict:
+    """Resposta provisória para a pergunta, a partir do estado montado por servidor/estado.montar_estado."""
+    intencao = detectar_intencao(texto)
+    s = _situacao(estado, cfg)
+    ctx = _contexto(estado)
+    usou_sensor = False
+    if intencao in _SENSORES:
+        bloqueio = _bloqueio(s)
+        if bloqueio:
+            resposta = bloqueio
+        else:
+            resposta = {"temperatura": _r_temperatura, "umidade": _r_umidade, "luz": _r_luz,
+                        "ambiente": _r_ambiente}[intencao](s)
+            usou_sensor = True
+    elif intencao == "conselho":
+        resposta = _r_conselho(s, ctx)
+        usou_sensor = s.estado == "ok"
+    elif intencao == "rotina":
+        resposta = _r_rotina(ctx)
+    elif intencao == "historico":
+        resposta = _TEXTO_HISTORICO
+    elif intencao == "saudacao":
+        resposta = _TEXTO_SAUDACAO
+    elif intencao == "vazio":
+        resposta = _TEXTO_VAZIO
+    else:
+        resposta = _TEXTO_DESCONHECIDA
+    return {"resposta": resposta, "origem_resposta": ORIGEM, "incerteza": _incerteza(usou_sensor), "intencao": intencao}
