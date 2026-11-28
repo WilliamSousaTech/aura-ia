@@ -49,3 +49,46 @@ def categoria_luz(ldr: float, cfg: dict) -> str:
     """'baixa' | 'media' | 'alta', com a mesma regra de regras.categorias (inclusive `invertido`)."""
     luz = 4095 - ldr if cfg["luz"].get("invertido", False) else ldr
     return regras.categorizar(luz, cfg["luz"]["limites"], regras.LUZ_NOMES)
+
+
+def idade_s(ts, agora: datetime) -> Optional[int]:
+    """Segundos desde a leitura (>= 0). None se o ts for inválido."""
+    t = _numero(ts)
+    if t is None:
+        return None
+    return max(0, int(agora.timestamp() - t))
+
+
+def montar_leitura(leitura, agora: datetime, cfg: dict) -> Optional[dict]:
+    """Dicionário da leitura para a página, ou None se ainda não chegou nenhuma."""
+    if leitura is None:
+        return None
+    _exigir_fuso(agora)
+    temp, umid = _numero(leitura.temp_c), _numero(leitura.umid_pct)
+    ldr, ts = _numero(leitura.ldr), _numero(leitura.ts)
+    return {
+        "ts": int(ts) if ts is not None else None,
+        "temp_c": round(temp, 1) if temp is not None else None,
+        "umid_pct": round(umid, 1) if umid is not None else None,
+        "ldr": int(ldr) if ldr is not None else None,
+        "ha_segundos": idade_s(ts, agora),
+        "luz_texto": LUZ_TEXTO[categoria_luz(ldr, cfg)] if ldr is not None else None,
+        "incerteza": dict(INCERTEZA_SENSOR),
+    }
+
+
+def _hhmm(minutos: int) -> str:
+    return f"{minutos // 60:02d}:{minutos % 60:02d}"   # 1440 vira "24:00" (a página espera isso)
+
+
+def linha_do_dia(rotina: ro.Rotina, agora: datetime) -> List[dict]:
+    """Blocos da rotina do dia de `agora`, em ordem, juntando blocos colados da mesma atividade."""
+    _exigir_fuso(agora)
+    dia = agora.astimezone(ro.FUSO_LOCAL).weekday()
+    faixas: List[list] = []   # [inicio_min, fim_min, atividade]
+    for b in sorted((b for b in rotina.blocos if b.dia == dia), key=lambda b: b.inicio_min):
+        if faixas and faixas[-1][1] == b.inicio_min and faixas[-1][2] == b.atividade:
+            faixas[-1][1] = b.fim_min
+        else:
+            faixas.append([b.inicio_min, b.fim_min, b.atividade])
+    return [{"inicio": _hhmm(i), "fim": _hhmm(f), "atividade": a} for i, f, a in faixas]
