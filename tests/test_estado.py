@@ -395,3 +395,67 @@ def test_atividades_validas_juntam_padrao_e_rotina():
 def test_atividades_validas_sem_blocos_extras():
     r = montar(bloco("seg", "14:00", "18:00", "faculdade"))
     assert es.atividades_validas(r) == es.ATIVIDADES_PADRAO
+
+
+def test_livre_nao_e_atividade_de_aviso():
+    assert "livre" not in es.atividades_validas(montar(bloco("seg", "14:00", "18:00", "faculdade")))
+
+
+# ======================================================================================
+# Reforços (mutação automática): números do aviso, fuso sem deslocamento, inversão da luz, arredondamento, relógio
+# ======================================================================================
+def test_aviso_cita_os_mesmos_numeros_da_incerteza():
+    assert f"{es.INCERTEZA_SENSOR['temp_c']:g} °C" in es.AVISO_MATURIDADE
+    assert f"{es.INCERTEZA_SENSOR['umid_pct']:g} %" in es.AVISO_MATURIDADE
+
+
+def test_fuso_que_nao_informa_deslocamento_e_recusado():
+    class SemDeslocamento(tzinfo):                        # tzinfo presente, mas utcoffset() devolve None
+        def utcoffset(self, dt):
+            return None
+
+        def dst(self, dt):
+            return None
+
+        def tzname(self, dt):
+            return "?"
+    ingenuo_de_fato = datetime(2026, 11, 23, 15, 30, tzinfo=SemDeslocamento())
+    assert ingenuo_de_fato.tzinfo is not None and ingenuo_de_fato.utcoffset() is None
+    with pytest.raises(ValueError, match="fuso"):
+        es.linha_do_dia(montar(bloco("seg", "08:00", "09:00", "trabalho")), ingenuo_de_fato)
+
+
+@pytest.mark.parametrize("ldr,esperado", [
+    (2896, "baixa"), (2895, "média"),       # luz invertida = 4095 - ldr: 1199 é baixa, 1200 já é média
+    (1296, "média"), (1295, "alta"),        # 2799 é média, 2800 já é alta
+])
+def test_luz_invertida_nos_limites(ldr, esperado):
+    cfg = {**CFG, "luz": {"invertido": True, "limites": [1200, 2800]}}
+    agora = em(0, 15, 30)
+    assert estado(lei=leitura(agora, ldr=ldr), agora=agora, cfg=cfg)["leitura"]["luz_texto"] == esperado
+
+
+def test_arredondamento_de_uma_casa():
+    agora = em(0, 15, 30)
+    lei = estado(agora=agora, lei=leitura(agora, temp=27.46, umid=52.37))["leitura"]
+    assert lei["temp_c"] == 27.5 and lei["umid_pct"] == 52.4
+
+
+@pytest.mark.parametrize("minutos,texto", [(0, "00:00"), (59, "00:59"), (18 * 60 + 45, "18:45"), (23 * 60 + 59, "23:59"),
+                                           (9 * 60 + 5, "09:05"), (1440, "24:00")])
+def test_hhmm(minutos, texto):
+    assert es._hhmm(minutos) == texto
+
+
+def test_linha_do_dia_com_minutos_altos():
+    r = montar(bloco("seg", "18:45", "19:50", "estudo"))
+    assert es.linha_do_dia(r, em(0, 12)) == [{"inicio": "18:45", "fim": "19:50", "atividade": "estudo"}]
+
+
+def test_junta_so_com_o_ultimo_bloco_ja_guardado():
+    r = montar(bloco("seg", "08:00", "09:00", "trabalho"), bloco("seg", "09:00", "10:00", "estudo"),
+               bloco("seg", "10:00", "11:00", "estudo"))
+    assert es.linha_do_dia(r, em(0, 9)) == [
+        {"inicio": "08:00", "fim": "09:00", "atividade": "trabalho"},
+        {"inicio": "09:00", "fim": "11:00", "atividade": "estudo"},
+    ]
