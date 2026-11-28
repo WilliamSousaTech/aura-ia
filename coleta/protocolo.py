@@ -15,3 +15,19 @@ from dataclasses import dataclass
 
 class ProtocoloInvalido(ValueError):
     """Linha que parece de dados (D, ou B,) mas está malformada ou fora de faixa."""
+
+
+@dataclass(frozen=True)
+class Leitura:
+    tipo: str
+    ms: int
+    temp_c: float | None
+    umid_pct: float | None
+    ldr_raw: int
+    pot_raw: int
+    nivel: int
+    ir_obstaculo: int
+
+    @property
+    def dht_ok(self) -> bool:
+        return self.temp_c is not None and self.umid_pct is not None
