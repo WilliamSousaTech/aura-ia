@@ -381,3 +381,51 @@ def _resumo(todas: List[Leitura], novas_n: int, rejeitadas: Dict[str, int]) -> N
             print(f"  {ts_para_local(ini)} -> {ts_para_local(fim)}  ({dur // 60} min {dur % 60} s)")
     else:
         print("Sem buracos de tempo.")
+
+
+def principal(argv: Optional[List[str]] = None, http: Http = _http_urllib) -> int:
+    ap = argparse.ArgumentParser(description="Baixa as leituras do Firebase para um CSV (incremental).")
+    ap.add_argument("--saida", default=CAMINHO_PADRAO, help=f"CSV de destino (padrão: {CAMINHO_PADRAO})")
+    ap.add_argument("--host", default=os.environ.get("FIREBASE_HOST", HOST_PADRAO), help="host do Realtime Database")
+    ap.add_argument("--saida-atividades", default=CAMINHO_ATIVIDADES,
+                    help=f"CSV dos relatos de atividade (padrão: {CAMINHO_ATIVIDADES})")
+    ap.add_argument("--completo", action="store_true",
+                    help="baixa tudo de novo e mescla com o CSV (o que já está no CSV é mantido)")
+    args = ap.parse_args(argv)
+
+    try:
+        api_key = _pedir("FIREBASE_API_KEY", "Chave de API da web")
+        email = _pedir("FIREBASE_EMAIL", "E-mail do usuário do ESP32")
+        senha = _pedir("FIREBASE_SENHA", "Senha do usuário do ESP32 (não aparece na tela)", secreto=True)
+        existentes = ler_csv(args.saida)
+        avisos_salvos = ler_csv_atividades(args.saida_atividades)
+        apos = None if args.completo else ultimo_ts(existentes)
+        token = fazer_login(api_key, email, senha, http)
+        novas, rejeitadas = baixar_leituras(args.host, token, apos, http)
+    except (ErroFirebase, ValueError) as e:
+        print(f"ERRO: {e}", file=sys.stderr)
+        return 1
+    except (EOFError, KeyboardInterrupt):
+        print("Cancelado.", file=sys.stderr)
+        return 1
+
+    todas = mesclar(existentes, novas)
+    novas_n = len(todas) - len(existentes)
+    escrever_csv(args.saida, todas)
+    _resumo(todas, novas_n, rejeitadas)
+
+    # Os relatos são um extra para o treino: se falharem (ex.: regra do banco), as leituras já estão salvas.
+    try:
+        novos_avisos, descartados = baixar_atividades(args.host, token, http)
+    except ErroFirebase as e:
+        print(f"AVISO: não consegui baixar os relatos de atividade ({e}). O treino segue só com a rotina.", file=sys.stderr)
+        return 0
+    avisos = mesclar_atividades(avisos_salvos, novos_avisos)
+    escrever_csv_atividades(args.saida_atividades, avisos)
+    print(f"Relatos de atividade: {len(avisos)} no total ({len(avisos) - len(avisos_salvos)} novos"
+          + (f", {descartados} descartados" if descartados else "") + f") em {args.saida_atividades}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(principal())
