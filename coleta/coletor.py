@@ -30,3 +30,6 @@ CSV_COLUNAS = [
 ]
 
 
+def carregar_config(caminho: str | Path) -> dict:
+    with open(caminho, encoding="utf-8") as arquivo:
+        return yaml.safe_load(arquivo)
