@@ -1,0 +1,9 @@
+*.zip
+.env
+.pytest_cache/
+.venv/
+.vercel/
+__pycache__/
+data/raw/*.csv
+firmware/coletor_wifi/segredos.h
+venv/
