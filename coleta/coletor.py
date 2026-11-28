@@ -41,3 +41,14 @@ def proximo_id(caminho_csv: str | Path) -> int:
         return 1
     with open(caminho, newline="", encoding="utf-8") as arquivo:
         return sum(1 for _ in csv.DictReader(arquivo)) + 1
+
+
+def anexar_csv(caminho_csv: str | Path, registro: dict) -> None:
+    caminho = Path(caminho_csv)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    novo = not caminho.exists() or caminho.stat().st_size == 0
+    with open(caminho, "a", newline="", encoding="utf-8") as arquivo:
+        escritor = csv.DictWriter(arquivo, fieldnames=CSV_COLUNAS)
+        if novo:
+            escritor.writeheader()
+        escritor.writerow(registro)
