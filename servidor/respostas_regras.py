@@ -1,0 +1,116 @@
+"""Respostas provisórias por regras para POST /perguntar. Lógica pura: sem rede, sem relógio, sem sorteio.
+
+Valem até o Transformer estar treinado (aí `origem_resposta` passa a "modelo"). Depois disso este módulo
+continua útil de duas formas: gera os textos de treino a partir de leituras reais (o "professor" do modelo)
+e serve de comparação (o conselho que o modelo gerou concorda com a regra?).
+
+Entrada: a pergunta e o dicionário de servidor/estado.montar_estado. Saída:
+    {"resposta", "origem_resposta": "provisorio", "incerteza", "intencao"}
+
+Regras de honestidade:
+- sem leitura, leitura muito antiga ou sensor com falha: diz isso em vez de dar um número;
+- histórico (normal para a hora, resumo do dia, previsão): diz que ainda não sabe;
+- a pergunta nunca é repetida na resposta (nada do que o usuário digitou volta para a tela);
+- linguagem de estimativa ("cerca de") e a incerteza do DHT11 junto de toda resposta que usa o sensor.
+
+A intenção é achada por palavras-chave em texto normalizado (sem acento, minúsculo). É simples de propósito:
+pergunta fora do padrão cai em "desconhecida", que lista o que sabemos responder.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from typing import Iterable, List, Optional
+
+from coleta import regras
+from servidor import estado as es
+
+LIMITE_PERGUNTA = 300          # caracteres: o resto da pergunta é ignorado
+LEMBRETE_MIN = 60              # avisa da próxima atividade se ela começa em até tanto tempo
+LEITURA_VELHA_S = 180          # acima disso a resposta ganha um aviso de idade (o ESP32 manda 1 por minuto)
+LEITURA_MUITO_VELHA_S = 1800   # acima disso não damos números: não dá para dizer "como está agora"
+ORIGEM = "provisorio"
+INTENCOES = ("vazio", "saudacao", "historico", "conselho", "rotina", "temperatura", "umidade", "luz", "ambiente",
+             "desconhecida")
+
+NOMES_ATIVIDADE = {
+    "trabalho": "trabalho", "faculdade": "faculdade", "academia": "academia", "estudo": "estudo",
+    "projeto": "projeto", "freela": "freela", "descanso": "descanso", "dormir": "dormir",
+    "compromisso": "compromisso", "se_arrumar": "se arrumar", "almoco_livre": "almoço e tempo livre",
+    "manha_livre": "manhã livre", "jantar_dormir": "jantar e hora de dormir", "livre": "tempo livre",
+}
+_TEMP_DESC = {"amena": "agradável", "quente": "quente", "muito_quente": "muito quente"}
+_UMID_DESC = {"seca": "o ar está seco", "confortavel": "está confortável", "umida": "o ar está úmido"}
+_UMID_CURTA = {"seca": "seca", "confortavel": "confortável", "umida": "úmida"}
+_LUZ_CURTA = {"baixa": "luz baixa", "media": "luz moderada", "alta": "luz alta"}
+_QUENTES = ("quente", "muito_quente")
+_ACOES_LUZ = ("acender uma luz", "fechar a cortina")
+
+# Palavras-chave. "Raízes" casam o começo da palavra (umid -> umidade, umido); "exatas" casam a palavra inteira.
+_SAUDACOES = {"oi", "ola", "opa", "eae", "salve", "bom", "boa", "hey", "hello"}
+_HISTORICO = ("resum", "histor", "ontem", "semana", "costum", "normal", "tipic", "comum", "media", "tendenc",
+              "previs", "amanha")
+_CONSELHO = ("fazer", "faco", "devo", "deveria", "recomend", "suger", "sugir", "sugest", "dica", "conselh", "preciso",
+             "posso", "vale")
+_ROTINA_FORTE = ("rotina", "proxim", "depois", "agenda", "horario", "quando", "atividade", "compromiss",
+                 "cronograma")
+_ROTINA_FRACA = ("aula", "faculdade", "academia", "trabalho", "estud", "projeto", "freela", "almoc", "jantar",
+                 "dormir")
+_TEMPERATURA = ("calor", "quent", "esquent", "frio", "fria", "temperatur", "grau", "abafad", "fresc")
+_UMIDADE = ("umid", "seco", "seca", "ressec")
+_LUZ = ("luz", "claro", "clara", "escur", "iluminad", "lampada", "claridade", "luminos")
+_LUZ_EXATAS = {"sol", "solar"}
+_AMBIENTE = ("ambiente", "quarto", "situacao", "status", "leitura", "sensor", "dados", "clima")
+_AMBIENTE_FRASES = (" como esta ", " como ta ", " tudo bem ")
+
+
+# ======================================================================================
+# Texto: normalização e intenção
+# ======================================================================================
+def normalizar(texto) -> str:
+    """Minúsculo, sem acento, só letras e dígitos separados por um espaço. Não-texto vira ''."""
+    if not isinstance(texto, str):
+        return ""
+    t = unicodedata.normalize("NFKD", texto).casefold()
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", t).split())
+
+
+def _tem(tokens: Iterable[str], raizes: Iterable[str]) -> bool:
+    raizes = tuple(raizes)
+    return any(tok.startswith(raizes) for tok in tokens)
+
+
+def detectar_intencao(texto) -> str:
+    """Uma das INTENCOES. Ordem de prioridade: histórico, conselho, rotina explícita, sensor, ambiente, ..."""
+    t = normalizar(texto[:LIMITE_PERGUNTA] if isinstance(texto, str) else texto)
+    if not t:
+        return "vazio"
+    tokens = t.split()
+    if _tem(tokens, _HISTORICO):
+        return "historico"
+    if _tem(tokens, _CONSELHO):
+        return "conselho"
+    if _tem(tokens, _ROTINA_FORTE):
+        return "rotina"
+    assuntos = [
+        _tem(tokens, _TEMPERATURA),
+        _tem(tokens, _UMIDADE),
+        _tem(tokens, _LUZ) or bool(_LUZ_EXATAS.intersection(tokens)),
+    ]
+    if sum(assuntos) > 1:
+        return "ambiente"
+    if assuntos[0]:
+        return "temperatura"
+    if assuntos[1]:
+        return "umidade"
+    if assuntos[2]:
+        return "luz"
+    if _tem(tokens, _AMBIENTE) or any(f in f" {t} " for f in _AMBIENTE_FRASES):
+        return "ambiente"
+    if tokens[0] in _SAUDACOES and len(tokens) <= 4:
+        return "saudacao"
+    if _tem(tokens, _ROTINA_FRACA):
+        return "rotina"
+    return "desconhecida"
