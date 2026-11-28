@@ -13,3 +13,5 @@ import math
 from dataclasses import dataclass
 
 
+class ProtocoloInvalido(ValueError):
+    """Linha que parece de dados (D, ou B,) mas está malformada ou fora de faixa."""
