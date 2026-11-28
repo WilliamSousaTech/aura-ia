@@ -208,3 +208,11 @@ def parse_atividades(dados) -> Tuple[List[Aviso], int]:
         else:
             descartados += 1
     return sorted(avisos), descartados
+
+
+def mesclar_atividades(existentes: Iterable[Aviso], novos: Iterable[Aviso]) -> List[Aviso]:
+    """Une sem duplicar (um aviso por ts); o que já estava salvo é mantido."""
+    por_ts = dict(existentes)
+    for ts, nome in novos:
+        por_ts.setdefault(ts, nome)
+    return sorted(por_ts.items())
