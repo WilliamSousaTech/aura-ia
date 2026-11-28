@@ -31,3 +31,8 @@ class Leitura:
     @property
     def dht_ok(self) -> bool:
         return self.temp_c is not None and self.umid_pct is not None
+
+
+def _float_ou_none(texto: str) -> float | None:
+    valor = float(texto)
+    return valor if math.isfinite(valor) else None
