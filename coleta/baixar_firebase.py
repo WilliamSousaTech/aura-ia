@@ -216,3 +216,23 @@ def mesclar_atividades(existentes: Iterable[Aviso], novos: Iterable[Aviso]) -> L
     for ts, nome in novos:
         por_ts.setdefault(ts, nome)
     return sorted(por_ts.items())
+
+
+def ler_csv_atividades(caminho: str) -> List[Aviso]:
+    """Arquivo inexistente = lista vazia. Arquivo estragado levanta ValueError com a linha."""
+    if not os.path.exists(caminho):
+        return []
+    avisos: List[Aviso] = []
+    with open(caminho, newline="", encoding="utf-8") as f:
+        leitor = csv.DictReader(f)
+        if tuple(leitor.fieldnames or ()) != COLUNAS_ATIVIDADES:
+            raise ValueError(f"{caminho}: cabeçalho inesperado {leitor.fieldnames}, esperado {list(COLUNAS_ATIVIDADES)}")
+        for linha in leitor:
+            try:
+                nome = linha["atividade"]
+                if _NOME_ATIVIDADE.match(nome) is None:
+                    raise ValueError(nome)
+                avisos.append((int(linha["ts_utc"]), nome))
+            except (TypeError, ValueError):
+                raise ValueError(f"{caminho}: linha {leitor.line_num} inválida: {linha}") from None
+    return sorted(avisos)
