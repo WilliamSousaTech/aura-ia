@@ -364,3 +364,20 @@ def _pedir(nome_env: str, rotulo: str, secreto: bool = False) -> str:
         return valor
     valor = getpass.getpass(rotulo + ": ") if secreto else input(rotulo + ": ")
     return valor.strip()
+
+
+def _resumo(todas: List[Leitura], novas_n: int, rejeitadas: Dict[str, int]) -> None:
+    print(f"Novas leituras salvas: {novas_n} | total no CSV: {len(todas)}")
+    if todas:
+        print(f"Período (UTC-3): {ts_para_local(todas[0].ts)}  até  {ts_para_local(todas[-1].ts)}")
+    if rejeitadas:
+        detalhe = ", ".join(f"{m}={n}" for m, n in sorted(rejeitadas.items()))
+        print(f"Descartadas por serem inválidas: {detalhe}")
+    buracos = encontrar_buracos(todas)
+    if buracos:
+        maiores = sorted(buracos, key=lambda b: b[2], reverse=True)[:5]
+        print(f"Buracos de tempo (> {BURACO_S} s entre leituras): {len(buracos)}. Os maiores:")
+        for ini, fim, dur in maiores:
+            print(f"  {ts_para_local(ini)} -> {ts_para_local(fim)}  ({dur // 60} min {dur % 60} s)")
+    else:
+        print("Sem buracos de tempo.")
