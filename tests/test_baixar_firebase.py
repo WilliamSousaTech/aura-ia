@@ -227,3 +227,84 @@ def test_baixar_nao_entra_em_laco_quando_so_vem_chave_invalida():
     leituras, rej = bf.baixar_leituras("h", "t", None, http, pagina=2)
     assert leituras == [] and rej == {"chave_invalida": 2}
     assert len(http.chamadas) == 1
+
+
+def test_baixar_acumula_motivos_de_descarte_entre_paginas():
+    pagina1 = dados(TS0)
+    pagina1[str(TS0 + 1)] = reg(TS0 + 1, temp=500)
+    http = HttpFalso((200, pagina1), (200, {str(TS0 + 60): reg(TS0 + 60, umid=-5)}))
+    leituras, rej = bf.baixar_leituras("h", "t", None, http, pagina=2)
+    assert [l.ts for l in leituras] == [TS0]
+    assert rej == {"fora_de_faixa": 2}
+
+
+def test_baixar_erro_401_nao_vaza_o_token():
+    http = HttpFalso((401, {"error": "Permission denied"}))
+    with pytest.raises(ErroFirebase) as e:
+        bf.baixar_leituras("h", "TOKEN_SECRETO", None, http)
+    assert "401" in str(e.value) and "Permission denied" in str(e.value)
+    assert "TOKEN_SECRETO" not in str(e.value)
+
+
+def test_baixar_resposta_nao_dicionario_e_erro():
+    with pytest.raises(ErroFirebase, match="inesperada"):
+        bf.baixar_leituras("h", "t", None, HttpFalso((200, "[1,2,3]")))
+
+
+# ---------- linha de comando (ponta a ponta, sem internet) ----------
+def _ambiente(monkeypatch):
+    monkeypatch.setenv("FIREBASE_API_KEY", "chave")
+    monkeypatch.setenv("FIREBASE_EMAIL", "esp32@teste.com")
+    monkeypatch.setenv("FIREBASE_SENHA", "senha")
+
+
+def test_principal_baixa_incrementalmente_e_sinaliza_buraco(tmp_path, monkeypatch, capsys):
+    _ambiente(monkeypatch)
+    saida = str(tmp_path / "l.csv")
+    rel = ["--saida-atividades", str(tmp_path / "a.csv")]
+    # 1ª execução: 3 leituras, com um buraco de 4 min entre a 2ª e a 3ª
+    http1 = HttpFalso((200, {"idToken": "T"}), (200, dados(TS0, TS0 + 60, TS0 + 300)), (200, "null"))
+    assert bf.principal(["--saida", saida] + rel, http1) == 0
+    texto = capsys.readouterr().out
+    assert "Novas leituras salvas: 3" in texto and "Buracos de tempo" in texto and "4 min 0 s" in texto
+    assert len(bf.ler_csv(saida)) == 3
+
+    # 2ª execução: só pede o que veio depois de TS0+300 e acrescenta
+    http2 = HttpFalso((200, {"idToken": "T"}), (200, dados(TS0 + 360)), (200, "null"))
+    assert bf.principal(["--saida", saida] + rel, http2) == 0
+    assert f"startAt=%22{TS0 + 301}%22" in http2.chamadas[1][1]
+    assert [l.ts for l in bf.ler_csv(saida)] == [TS0, TS0 + 60, TS0 + 300, TS0 + 360]
+
+
+def test_principal_completo_reabaixa_e_nao_duplica(tmp_path, monkeypatch):
+    _ambiente(monkeypatch)
+    saida = str(tmp_path / "l.csv")
+    bf.escrever_csv(saida, [Leitura(TS0, 27.0, 50.0, 1)])
+    http = HttpFalso((200, {"idToken": "T"}), (200, dados(TS0, TS0 + 60)), (200, "null"))
+    assert bf.principal(["--saida", saida, "--completo", "--saida-atividades", str(tmp_path / "a.csv")], http) == 0
+    assert f"startAt=%220%22" in http.chamadas[1][1]
+    lidas = bf.ler_csv(saida)
+    assert [l.ts for l in lidas] == [TS0, TS0 + 60]
+    assert lidas[0].ldr == 1   # o dado já salvo não foi reescrito
+
+
+def test_principal_login_falho_devolve_1_e_nao_mexe_no_csv(tmp_path, monkeypatch, capsys):
+    _ambiente(monkeypatch)
+    monkeypatch.setenv("FIREBASE_SENHA", "SENHA_SECRETA_XYZ")
+    saida = str(tmp_path / "l.csv")
+    http = HttpFalso((400, {"error": {"message": "INVALID_LOGIN_CREDENTIALS"}}))
+    assert bf.principal(["--saida", saida, "--saida-atividades", str(tmp_path / "a.csv")], http) == 1
+    saida_terminal = capsys.readouterr()
+    assert "INVALID_LOGIN_CREDENTIALS" in saida_terminal.err
+    assert "SENHA_SECRETA_XYZ" not in saida_terminal.err + saida_terminal.out
+    assert not (tmp_path / "l.csv").exists()
+
+
+def test_principal_csv_estragado_aborta_sem_baixar(tmp_path, monkeypatch):
+    _ambiente(monkeypatch)
+    ruim = tmp_path / "l.csv"
+    ruim.write_text("a,b\n1,2\n", encoding="utf-8")
+    http = HttpFalso()   # qualquer chamada de rede estouraria (lista vazia)
+    assert bf.principal(["--saida", str(ruim), "--saida-atividades", str(tmp_path / "a.csv")], http) == 1
+    assert http.chamadas == []
+    assert ruim.read_text(encoding="utf-8") == "a,b\n1,2\n"
