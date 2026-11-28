@@ -117,3 +117,9 @@ def rodar(ser, caminho_csv: str | Path, cfg: dict, entrada: Callable[[str], str]
     except KeyboardInterrupt:
         saida(f"\nEncerrado. {salvas} amostra(s) salva(s) nesta sessão.")
     return salvas
+
+
+def _status(l: Leitura) -> str:
+    temp = "nan" if l.temp_c is None else f"{l.temp_c:.1f}C"
+    umid = "nan" if l.umid_pct is None else f"{l.umid_pct:.0f}%"
+    return f"T={temp} U={umid} LDR={l.ldr_raw} POT={l.pot_raw} nivel={l.nivel} IR={'OBST' if l.ir_obstaculo else 'livre'}  "
