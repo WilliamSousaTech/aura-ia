@@ -273,3 +273,49 @@ def _contexto(estado) -> Optional[dict]:
 def _minutos(valor) -> Optional[int]:
     n = es._numero(valor)
     return None if n is None else max(0, int(n))
+
+
+def _frase_agora(ctx: dict, sempre: bool) -> str:
+    atividade, origem = ctx.get("atividade"), ctx.get("origem")
+    if origem == "aviso":
+        return f"Você avisou que está em {nome_atividade(atividade)}."
+    if origem == "rotina":
+        return f"Pela rotina, agora é {nome_atividade(atividade)}."
+    if origem == "livre":
+        return "Agora não há nada na rotina: tempo livre." if sempre else ""
+    return f"Agora: {nome_atividade(atividade)}." if sempre else ""
+
+
+def _lembrete(ctx: dict) -> str:
+    minutos = _minutos(ctx.get("minutos_ate_proxima"))
+    if not ctx.get("proxima") or minutos is None or minutos > LEMBRETE_MIN:
+        return ""
+    if minutos == 0:
+        return f"Está na hora: {nome_atividade(ctx['proxima'])}."
+    return f"Daqui a {_duracao_min(minutos)}: {nome_atividade(ctx['proxima'])}."
+
+
+def _r_conselho(s: Situacao, ctx: Optional[dict]) -> str:
+    bloqueio = _bloqueio(s)
+    if bloqueio:
+        ambiente = bloqueio
+    else:
+        acoes = _acoes(s.temp_cat, s.umid_cat, s.luz_cat)
+        ambiente = _juntar_frases(
+            ("Pelo ambiente, vale " + _juntar(acoes) + ".") if acoes
+            else "O ambiente está tranquilo, não vejo nada para ajustar.",
+            _faltas(s), _nota_idade(s))
+    if ctx is None:
+        return ambiente
+    return _juntar_frases(ambiente, _frase_agora(ctx, sempre=False), _lembrete(ctx))
+
+
+def _r_rotina(ctx: Optional[dict]) -> str:
+    if ctx is None:
+        return "Não tenho informação da sua rotina agora."
+    minutos = _minutos(ctx.get("minutos_ate_proxima"))
+    if ctx.get("proxima") and minutos is not None:
+        depois = f"Depois: {nome_atividade(ctx['proxima'])} em {_duracao_min(minutos)}."
+    else:
+        depois = "Não há nada previsto nos próximos dias."
+    return _juntar_frases(_frase_agora(ctx, sempre=True), depois)
