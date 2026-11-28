@@ -114,3 +114,29 @@ def detectar_intencao(texto) -> str:
     if _tem(tokens, _ROTINA_FRACA):
         return "rotina"
     return "desconhecida"
+
+
+# ======================================================================================
+# Formatação
+# ======================================================================================
+def _dec(x: float) -> str:
+    r = round(x, 1)
+    return str(int(r)) if r == int(r) else f"{r:.1f}".replace(".", ",")
+
+
+def _juntar(partes: List[str]) -> str:
+    return partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " e " + partes[-1]
+
+
+def _plural(n: int, singular: str, plural: str) -> str:
+    return f"{n} {singular if n == 1 else plural}"
+
+
+def _duracao_min(minutos: int) -> str:
+    h, m = divmod(int(minutos), 60)
+    partes = []
+    if h:
+        partes.append(_plural(h, "hora", "horas"))
+    if m or not h:
+        partes.append(_plural(m, "minuto", "minutos"))
+    return " e ".join(partes)
