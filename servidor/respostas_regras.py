@@ -241,3 +241,35 @@ def _r_umidade(s: Situacao) -> str:
         return "O sensor não mandou a umidade na última leitura."
     base = f"A umidade está em cerca de {_dec(s.umid)} %, {_UMID_DESC[s.umid_cat]}."
     return _juntar_frases(base, _vale(_acoes(None, s.umid_cat, None)), _nota_idade(s))
+
+
+def _r_luz(s: Situacao) -> str:
+    if s.ldr is None:
+        return "O sensor de luz não mandou valor na última leitura."
+    base = {"baixa": "Está pouco iluminado.", "media": "A luz está moderada.", "alta": "Está bem iluminado."}[s.luz_cat]
+    so_luz = [a for a in _acoes(s.temp_cat, None, s.luz_cat) if a in _ACOES_LUZ]
+    return _juntar_frases(base, _vale(so_luz), _nota_idade(s))
+
+
+def _r_ambiente(s: Situacao) -> str:
+    partes = []
+    if s.temp is not None:
+        partes.append(f"{_dec(s.temp)} °C ({_TEMP_DESC[s.temp_cat]})")
+    if s.umid is not None:
+        partes.append(f"umidade de {_dec(s.umid)} % ({_UMID_CURTA[s.umid_cat]})")
+    if s.ldr is not None:
+        partes.append(_LUZ_CURTA[s.luz_cat])
+    if not partes:
+        return "O sensor não mandou nenhum valor na última leitura."
+    base = "O ambiente está assim: " + _juntar(partes) + "."
+    return _juntar_frases(base, _faltas(s), _vale(_acoes(s.temp_cat, s.umid_cat, s.luz_cat)), _nota_idade(s))
+
+
+def _contexto(estado) -> Optional[dict]:
+    ctx = estado.get("contexto") if isinstance(estado, dict) else None
+    return ctx if isinstance(ctx, dict) else None
+
+
+def _minutos(valor) -> Optional[int]:
+    n = es._numero(valor)
+    return None if n is None else max(0, int(n))
