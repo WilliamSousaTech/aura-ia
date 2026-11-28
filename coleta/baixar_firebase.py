@@ -314,3 +314,32 @@ def _url_leituras(host: str, token: str, inicio: int, pagina: int) -> str:
         "limitToFirst": str(pagina),
     }
     return f"https://{_normalizar_host(host)}/leituras.json?" + urllib.parse.urlencode(parametros, quote_via=urllib.parse.quote)
+
+
+def baixar_leituras(host: str, token: str, apos_ts: Optional[int] = None, http: Http = _http_urllib,
+                    pagina: int = PAGINA) -> Tuple[List[Leitura], Dict[str, int]]:
+    """Baixa as leituras com ts maior que `apos_ts` (None = tudo), em páginas de até `pagina` itens."""
+    inicio = 0 if apos_ts is None else apos_ts + 1
+    todas: List[Leitura] = []
+    rejeitadas: Dict[str, int] = {}
+    while True:
+        status, texto = http("GET", _url_leituras(host, token, inicio, pagina), None, None)
+        dados = _json_ou_nada(texto)
+        if status != 200:
+            raise ErroFirebase(f"leitura falhou: HTTP {status} ({_motivo(dados)})")
+        if not dados:
+            break
+        if not isinstance(dados, dict):
+            raise ErroFirebase("resposta inesperada do Firebase ao ler /leituras")
+        leituras, rej = parse_leituras(dados)
+        todas.extend(leituras)
+        for motivo, n in rej.items():
+            rejeitadas[motivo] = rejeitadas.get(motivo, 0) + n
+        chaves = [int(k) for k in dados if isinstance(k, str) and k.isascii() and k.isdigit()]
+        if len(dados) < pagina or not chaves:
+            break
+        proximo = max(chaves) + 1
+        if proximo <= inicio:   # trava de segurança: nunca andar para trás nem repetir a mesma página
+            break
+        inicio = proximo
+    return todas, rejeitadas
