@@ -33,3 +33,11 @@ CSV_COLUNAS = [
 def carregar_config(caminho: str | Path) -> dict:
     with open(caminho, encoding="utf-8") as arquivo:
         return yaml.safe_load(arquivo)
+
+
+def proximo_id(caminho_csv: str | Path) -> int:
+    caminho = Path(caminho_csv)
+    if not caminho.exists():
+        return 1
+    with open(caminho, newline="", encoding="utf-8") as arquivo:
+        return sum(1 for _ in csv.DictReader(arquivo)) + 1
