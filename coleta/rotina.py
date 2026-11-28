@@ -243,3 +243,36 @@ def proxima_atividade(rotina: Rotina, dt: datetime, horizonte_dias: int = 7) -> 
 def _bloco_comecou_entre(rotina: Rotina, depois_de: datetime, ate: datetime) -> bool:
     n_dias = (ate.date() - depois_de.date()).days + 1
     return any(depois_de < inicio <= ate for inicio, _ in _inicios_reais(rotina, depois_de.date(), n_dias))
+
+
+def atividade_efetiva(rotina: Rotina, avisos: Iterable[Tuple[int, str]], dt: datetime) -> Tuple[str, str]:
+    """(atividade, origem) do instante. Origem: 'aviso', 'rotina' ou 'livre'. Avisos no futuro são ignorados."""
+    d = _local(dt)
+    agora_ts = d.timestamp()
+    validos = [(ts, a) for ts, a in avisos if ts <= agora_ts]
+    if validos:
+        ts, atividade = max(validos)
+        idade_s = agora_ts - ts
+        aviso_dt = datetime.fromtimestamp(ts, tz=FUSO_LOCAL)
+        if idade_s <= rotina.aviso_validade_h * 3600 and not _bloco_comecou_entre(rotina, aviso_dt, d):
+            return atividade, ORIGEM_AVISO
+    prevista = atividade_na_rotina(rotina, d)
+    if prevista is not None:
+        return prevista, ORIGEM_ROTINA
+    return ATIVIDADE_LIVRE, ORIGEM_LIVRE
+
+
+def contexto_rotina(rotina: Rotina, avisos: Iterable[Tuple[int, str]], dt: datetime) -> dict:
+    """Campos que entram no contexto do modelo: quando é, o que está acontecendo e o que vem a seguir."""
+    d = _local(dt)
+    atividade, origem = atividade_efetiva(rotina, avisos, d)
+    proxima = proxima_atividade(rotina, d)
+    return {
+        "dia_semana": DIAS[d.weekday()],
+        "hora_local": d.strftime("%H:%M"),
+        "periodo": periodo_do_dia(d),
+        "atividade": atividade,
+        "origem": origem,
+        "proxima": proxima[0] if proxima else None,
+        "minutos_ate_proxima": proxima[1] if proxima else None,
+    }
