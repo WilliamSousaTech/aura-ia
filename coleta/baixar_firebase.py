@@ -304,3 +304,13 @@ def fazer_login(api_key: str, email: str, senha: str, http: Http = _http_urllib)
 
 def _normalizar_host(host: str) -> str:
     return host.strip().replace("https://", "").replace("http://", "").strip("/")
+
+
+def _url_leituras(host: str, token: str, inicio: int, pagina: int) -> str:
+    parametros = {
+        "auth": token,
+        "orderBy": '"$key"',          # as chaves são os ts em segundos: ordem por chave = ordem no tempo
+        "startAt": f'"{inicio}"',     # para $key o valor é texto
+        "limitToFirst": str(pagina),
+    }
+    return f"https://{_normalizar_host(host)}/leituras.json?" + urllib.parse.urlencode(parametros, quote_via=urllib.parse.quote)
