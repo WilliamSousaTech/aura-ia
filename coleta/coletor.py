@@ -52,3 +52,16 @@ def anexar_csv(caminho_csv: str | Path, registro: dict) -> None:
         if novo:
             escritor.writeheader()
         escritor.writerow(registro)
+
+
+def montar_registro(leitura: Leitura, id_: int, cfg: dict, pergunta: str, resposta: str,
+                    fonte: str, timestamp: str) -> dict:
+    temp_cat, umid_cat, luz_cat = categorias(leitura.temp_c, leitura.umid_pct, leitura.ldr_raw, cfg)
+    return {
+        "id": id_, "timestamp": timestamp,
+        "temp_c": leitura.temp_c, "umid_pct": leitura.umid_pct,
+        "ldr_raw": leitura.ldr_raw, "pot_raw": leitura.pot_raw, "nivel": leitura.nivel,
+        "ir_obstaculo": leitura.ir_obstaculo,
+        "temp_cat": temp_cat, "umid_cat": umid_cat, "luz_cat": luz_cat,
+        "pergunta": pergunta, "resposta": resposta, "fonte_resposta": fonte,
+    }
