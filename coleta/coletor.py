@@ -123,3 +123,33 @@ def _status(l: Leitura) -> str:
     temp = "nan" if l.temp_c is None else f"{l.temp_c:.1f}C"
     umid = "nan" if l.umid_pct is None else f"{l.umid_pct:.0f}%"
     return f"T={temp} U={umid} LDR={l.ldr_raw} POT={l.pot_raw} nivel={l.nivel} IR={'OBST' if l.ir_obstaculo else 'livre'}  "
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Coletor de dataset do ESP32")
+    ap.add_argument("--porta", help="ex.: COM3 (Windows) ou /dev/ttyUSB0 (Linux)")
+    ap.add_argument("--baud", type=int, default=115200)
+    ap.add_argument("--saida", default="data/raw/dataset_sensores.csv")
+    ap.add_argument("--config", default="config.yaml")
+    ap.add_argument("--listar", action="store_true", help="lista as portas seriais e sai")
+    args = ap.parse_args()
+
+    import serial  # importado aqui para os testes não exigirem pyserial
+    from serial.tools import list_ports
+
+    if args.listar:
+        for p in list_ports.comports():
+            print(f"{p.device}  {p.description}")
+        return
+    if not args.porta:
+        ap.error("informe --porta (use --listar para ver as portas)")
+    cfg = carregar_config(args.config)
+    with serial.Serial(args.porta, args.baud, timeout=1) as ser:
+        time.sleep(2)  # abrir a porta reinicia o ESP32; espera ele voltar
+        ser.reset_input_buffer()
+        print(f"Conectado em {args.porta}. Aperte o botão do ESP32 para salvar uma amostra. Ctrl+C encerra.")
+        rodar(ser, args.saida, cfg)
+
+
+if __name__ == "__main__":
+    main()
