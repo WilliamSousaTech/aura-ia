@@ -303,3 +303,48 @@ def test_contexto_sem_proxima_atividade():
     ctx = ro.contexto_rotina(montar(), [], em(5, 8, 5))
     assert ctx["proxima"] is None and ctx["minutos_ate_proxima"] is None
     assert ctx["atividade"] == "livre" and ctx["periodo"] == "manha" and ctx["dia_semana"] == "sab"
+
+
+# ---------- o arquivo rotina.yaml de verdade ----------
+@pytest.fixture(scope="module")
+def real():
+    return ro.ler_rotina("rotina.yaml")
+
+
+@pytest.mark.parametrize("dt,atividade,proxima,minutos", [
+    (em(0, 9), "trabalho", "almoco_livre", 120),
+    (em(2, 10, 59), "trabalho", "almoco_livre", 1),
+    (em(3, 9), "manha_livre", "almoco_livre", 120),      # quinta
+    (em(0, 12), "almoco_livre", "se_arrumar", 60),
+    (em(0, 13, 20), "se_arrumar", "faculdade", 40),
+    (em(0, 15), "faculdade", "academia", 300),
+    (em(0, 21), "academia", "jantar_dormir", 60),
+    (em(4, 22, 30), "jantar_dormir", "dormir", 90),      # sexta 22:30 -> sábado 00:00
+    (em(5, 0, 30), "dormir", "dormir", 23 * 60 + 30),    # sábado 00:30: o próximo 'dormir' é domingo 00:00
+    (em(5, 15), "livre", "dormir", 9 * 60),              # sábado livre
+    (em(6, 23, 0), "livre", "dormir", 60),               # domingo à noite não tem jantar_dormir
+    (em(1, 2), "dormir", "trabalho", 6 * 60),            # terça 02:00 -> 08:00
+])
+def test_rotina_yaml_real(real, dt, atividade, proxima, minutos):
+    assert ro.atividade_efetiva(real, [], dt)[0] == atividade
+    assert ro.proxima_atividade(real, dt) == (proxima, minutos)
+
+
+def test_rotina_yaml_real_aviso_de_freela_durante_o_dia(real):
+    avisos = [(ts(em(1, 9, 0)), "freela")]   # terça 09:00, durante o trabalho
+    assert ro.atividade_efetiva(real, avisos, em(1, 10, 0)) == ("freela", "aviso")
+    assert ro.atividade_efetiva(real, avisos, em(1, 11, 0)) == ("almoco_livre", "rotina")   # 11h começa outro bloco
+
+
+# ---------- ler arquivo ----------
+def test_ler_rotina_erros_mencionam_o_arquivo(tmp_path):
+    ruim = tmp_path / "r.yaml"
+    ruim.write_text("blocos:\n  - {dias: seg, inicio: 13:30, fim: \"14:00\", atividade: x}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"r\.yaml: bloco 1: .*aspas"):
+        ro.ler_rotina(str(ruim))
+    quebrado = tmp_path / "q.yaml"
+    quebrado.write_text("blocos: [\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"q\.yaml: YAML inv"):
+        ro.ler_rotina(str(quebrado))
+    with pytest.raises(FileNotFoundError):
+        ro.ler_rotina(str(tmp_path / "nao_existe.yaml"))
