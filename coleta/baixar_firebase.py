@@ -73,3 +73,53 @@ def _numero(valor) -> Optional[float]:
     if not math.isfinite(valor):
         return None
     return float(valor)
+
+
+def parse_leituras(dados) -> Tuple[List[Leitura], Dict[str, int]]:
+    """Converte o JSON de /leituras em objetos Leitura, descartando o que for inválido.
+
+    Devolve (leituras ordenadas por ts, contagem de rejeitadas por motivo).
+    `dados` é o dicionário {"<ts>": {"ts":..,"temp_c":..,"umid_pct":..,"ldr":..}} ou None (pasta vazia).
+    """
+    rejeitadas: Dict[str, int] = {}
+
+    def rejeitar(motivo: str) -> None:
+        rejeitadas[motivo] = rejeitadas.get(motivo, 0) + 1
+
+    if not dados:
+        return [], rejeitadas
+    if not isinstance(dados, dict):
+        rejeitar("formato")
+        return [], rejeitadas
+
+    leituras: List[Leitura] = []
+    for chave, valor in dados.items():
+        if not isinstance(valor, dict):
+            rejeitar("formato")
+            continue
+        if not (isinstance(chave, str) and chave.isascii() and chave.isdigit()):
+            rejeitar("chave_invalida")
+            continue
+        if any(c not in valor for c in _CAMPOS):
+            rejeitar("campo_ausente")
+            continue
+        ts, temp, umid, ldr = (_numero(valor[c]) for c in _CAMPOS)
+        if any(x is None for x in (ts, temp, umid, ldr)):
+            rejeitar("tipo")
+            continue
+        if ts != int(ts) or ldr != int(ldr):
+            rejeitar("tipo")
+            continue
+        ts, ldr = int(ts), int(ldr)
+        if int(chave) != ts:
+            rejeitar("ts_diferente_da_chave")
+            continue
+        if ts < TS_MINIMO:
+            rejeitar("ts_invalido")
+            continue
+        if not (TEMP_MIN <= temp <= TEMP_MAX and UMID_MIN <= umid <= UMID_MAX and LDR_MIN <= ldr <= LDR_MAX):
+            rejeitar("fora_de_faixa")
+            continue
+        leituras.append(Leitura(ts, temp, umid, ldr))
+    leituras.sort(key=lambda l: l.ts)
+    return leituras, rejeitadas
