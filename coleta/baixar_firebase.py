@@ -300,3 +300,7 @@ def fazer_login(api_key: str, email: str, senha: str, http: Http = _http_urllib)
     if not token:
         raise ErroFirebase("login: a resposta veio sem idToken")
     return token
+
+
+def _normalizar_host(host: str) -> str:
+    return host.strip().replace("https://", "").replace("http://", "").strip("/")
