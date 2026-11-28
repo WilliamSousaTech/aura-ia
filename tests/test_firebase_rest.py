@@ -293,3 +293,65 @@ def test_ultima_leitura_campos():
     corpo = json.dumps({str(T0): leitura_json(T0, temp=28.5, umid=61.0, ldr=2300)})
     leitura = cliente(Roteiro(login_ok(), (200, corpo))).ultima_leitura()
     assert leitura == Leitura(T0, 28.5, 61.0, 2300)
+
+
+def test_ultima_leitura_parametros_da_consulta():
+    http = Roteiro(login_ok(), (200, "null"))
+    cliente(http).ultima_leitura()
+    q = http.consulta(1)
+    assert urllib.parse.urlparse(http.chamadas[1][1]).path == "/leituras.json"
+    assert q["orderBy"] == ['"$key"'] and q["limitToLast"] == [str(fr.ULTIMAS_N)] and q["auth"] == [TOKEN]
+    assert http.chamadas[1][0] == "GET" and http.chamadas[1][2] is None
+
+
+def test_banco_vazio_da_none():
+    assert cliente(Roteiro(login_ok(), (200, "null"))).ultima_leitura() is None
+
+
+def test_pula_leitura_invalida_no_topo():
+    dados = {str(T0): leitura_json(T0), str(T0 + 60): leitura_json(T0 + 60, temp=999.0)}
+    assert cliente(Roteiro(login_ok(), (200, json.dumps(dados)))).ultima_leitura().ts == T0
+
+
+def test_tudo_invalido_da_none():
+    dados = {str(T0): leitura_json(T0, umid=-5.0), "abc": {"x": 1}, str(T0 + 1): "texto"}
+    assert cliente(Roteiro(login_ok(), (200, json.dumps(dados)))).ultima_leitura() is None
+
+
+@pytest.mark.parametrize("corpo", ["[1, 2]", '"texto"', "42", "true"])
+def test_formato_inesperado_levanta_erro(corpo):
+    with pytest.raises(ErroFirebase, match="resposta inesperada"):
+        cliente(Roteiro(login_ok(), (200, corpo))).ultima_leitura()
+
+
+@pytest.mark.parametrize("quantas", [0, -1, 101, True, 2.5, "5", None])
+def test_quantas_invalido(quantas):
+    http = Roteiro()
+    with pytest.raises(ValueError, match="quantas"):
+        cliente(http).ultima_leitura(quantas)
+    assert http.chamadas == []   # nem tenta login
+
+
+# ======================================================================================
+# avisos_recentes
+# ======================================================================================
+def banco_avisos(**itens):
+    return json.dumps({str(k): v for k, v in itens.items()})
+
+
+def test_avisos_ordenados_e_no_formato_do_estado():
+    corpo = json.dumps({str(T0 + 30): {"atividade": "estudo"}, str(T0): {"atividade": "academia"}})
+    http = Roteiro(login_ok(), (200, corpo))
+    assert cliente(http).avisos_recentes(T0) == [(T0, "academia"), (T0 + 30, "estudo")]
+
+
+def test_avisos_parametros_da_consulta():
+    http = Roteiro(login_ok(), (200, "null"))
+    cliente(http).avisos_recentes(T0 - 3600)
+    q = http.consulta(1)
+    assert urllib.parse.urlparse(http.chamadas[1][1]).path == "/atividades.json"
+    assert q["orderBy"] == ['"$key"'] and q["startAt"] == [f'"{T0 - 3600}"'] and q["limitToLast"] == [str(fr.MAX_AVISOS)]
+
+
+def test_avisos_vazio():
+    assert cliente(Roteiro(login_ok(), (200, "null"))).avisos_recentes(T0) == []
