@@ -90,3 +90,16 @@ def parse_dias(valor) -> List[int]:
     if not dias:
         raise ValueError("'dias' está vazio")
     return sorted(set(dias))
+
+
+def parse_hora(valor, permitir_24: bool = False) -> int:
+    """'13:30' -> 810. Só aceita texto: o YAML sem aspas vira número e daria horário errado em silêncio."""
+    if not isinstance(valor, str):
+        raise ValueError(f"horário {valor!r} não é texto: escreva entre aspas, por exemplo \"13:30\"")
+    m = _HORA.match(valor.strip())
+    if not m:
+        raise ValueError(f"horário inválido: {valor!r} (use HH:MM)")
+    h, mi = int(m.group(1)), int(m.group(2))
+    if mi > 59 or h > 24 or (h == 24 and not (permitir_24 and mi == 0)):
+        raise ValueError(f"horário fora do intervalo: {valor!r}")
+    return h * 60 + mi
