@@ -48,3 +48,14 @@ class Bloco:
 class Rotina:
     blocos: Tuple[Bloco, ...]
     aviso_validade_h: float = 4.0
+
+
+# ======================================================================================
+# Leitura e validação da configuração
+# ======================================================================================
+def _um_dia(token: str) -> int:
+    t = token.strip().lower()
+    t = _ALIAS_DIAS.get(t, t)
+    if t not in DIAS:
+        raise ValueError(f"dia inválido: {token!r} (use {', '.join(DIAS)})")
+    return DIAS.index(t)
