@@ -286,3 +286,17 @@ def _motivo(dados) -> str:
         if isinstance(erro, dict):
             return str(erro.get("message", "?"))[:80]
     return "?"
+
+
+def fazer_login(api_key: str, email: str, senha: str, http: Http = _http_urllib) -> str:
+    """Login por e-mail/senha na API REST do Firebase Auth. Devolve o idToken (vale 1 hora)."""
+    url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + urllib.parse.quote(api_key, safe="")
+    corpo = json.dumps({"email": email, "password": senha, "returnSecureToken": True}).encode("utf-8")
+    status, texto = http("POST", url, corpo, {"Content-Type": "application/json"})
+    dados = _json_ou_nada(texto)
+    if status != 200:
+        raise ErroFirebase(f"login falhou: HTTP {status} ({_motivo(dados)})")
+    token = dados.get("idToken") if isinstance(dados, dict) else None
+    if not token:
+        raise ErroFirebase("login: a resposta veio sem idToken")
+    return token
