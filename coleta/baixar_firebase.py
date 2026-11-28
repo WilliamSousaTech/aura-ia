@@ -130,3 +130,7 @@ def mesclar(existentes: Iterable[Leitura], novas: Iterable[Leitura]) -> List[Lei
     por_ts = {l.ts: l for l in novas}
     por_ts.update({l.ts: l for l in existentes})
     return [por_ts[ts] for ts in sorted(por_ts)]
+
+
+def ultimo_ts(leituras: Iterable[Leitura]) -> Optional[int]:
+    return max((l.ts for l in leituras), default=None)
