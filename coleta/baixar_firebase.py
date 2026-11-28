@@ -1,0 +1,53 @@
+"""Baixa as leituras do ESP32 (Firebase Realtime Database) para um CSV local.
+
+Uso (na pasta do projeto):
+    python -m coleta.baixar_firebase
+
+O script pede a chave de API da web, o e-mail e a senha do usuário do ESP32 (ou lê as variáveis de
+ambiente FIREBASE_API_KEY, FIREBASE_EMAIL e FIREBASE_SENHA). Nada disso é gravado em arquivo.
+Cada execução baixa só o que chegou depois da última leitura do CSV (download incremental).
+
+Organização:
+  - Parte 1: lógica de dados pura (validar, mesclar, achar buracos, converter fuso, ler/gravar CSV).
+             Não faz rede nem lê variáveis de ambiente; é a parte coberta pelos testes.
+  - Parte 2: camada fina de rede (login REST e leitura paginada). Recebe a função `http` por
+             parâmetro, então os testes usam uma versão simulada e não precisam de internet.
+
+Os dados são gravados em UTC (ts_utc) e a hora local (UTC-3, Fortaleza) é só uma coluna de conferência.
+Valores faltantes NÃO são preenchidos aqui: buracos de tempo são apenas sinalizados.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import getpass
+import json
+import math
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
+
+# Fortaleza não tem horário de verão: um deslocamento fixo evita depender do pacote tzdata no Windows.
+FUSO_LOCAL = timezone(timedelta(hours=-3), "UTC-3")
+HOST_PADRAO = "will-ia-680e0-default-rtdb.firebaseio.com"
+CAMINHO_PADRAO = "data/raw/leituras.csv"
+
+TS_MINIMO = 1_700_000_000          # mesma regra do firmware: abaixo disso o relógio do ESP32 não estava certo
+TEMP_MIN, TEMP_MAX = -20.0, 70.0   # mesmos limites do firmware (leitura_valida)
+UMID_MIN, UMID_MAX = 0.0, 100.0
+LDR_MIN, LDR_MAX = 0, 4095         # ADC de 12 bits
+BURACO_S = 90                      # a coleta é de 1 por minuto: mais que isso entre duas leituras é buraco
+PAGINA = 5000                      # leituras por requisição (limita memória e tráfego)
+CAMINHO_ATIVIDADES = "data/raw/atividades.csv"
+COLUNAS_ATIVIDADES = ("ts_utc", "atividade")
+_NOME_ATIVIDADE = re.compile(r"^[a-z0-9_]{1,40}$")
+COLUNAS = ("ts_utc", "data_hora_local", "temp_c", "umid_pct", "ldr")
+_CAMPOS = ("ts", "temp_c", "umid_pct", "ldr")
+
+
