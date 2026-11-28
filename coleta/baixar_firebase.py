@@ -249,3 +249,22 @@ def escrever_csv_atividades(caminho: str, avisos: Iterable[Aviso]) -> None:
         for ts, nome in sorted(avisos):
             escritor.writerow([ts, nome])
     os.replace(temporario, caminho)
+
+
+# ======================================================================================
+# Parte 2: rede (fina). `http(metodo, url, corpo, cabecalhos) -> (status, texto)`
+# ======================================================================================
+Http = Callable[[str, str, Optional[bytes], Optional[dict]], Tuple[int, str]]
+
+
+def _http_urllib(metodo: str, url: str, corpo: Optional[bytes] = None,
+                 cabecalhos: Optional[dict] = None, timeout: int = 30) -> Tuple[int, str]:
+    pedido = urllib.request.Request(url, data=corpo, method=metodo, headers=cabecalhos or {})
+    try:
+        with urllib.request.urlopen(pedido, timeout=timeout) as resposta:
+            return resposta.status, resposta.read().decode("utf-8")
+    except urllib.error.HTTPError as e:   # 4xx/5xx: o corpo diz o motivo; devolvemos em vez de levantar
+        return e.code, e.read().decode("utf-8", errors="replace")
+    except (urllib.error.URLError, TimeoutError, OSError):
+        # 'from None': o erro original pode carregar a URL (que contém o token) no traceback.
+        raise ErroFirebase("sem conexão com o Firebase (confira a internet)") from None
