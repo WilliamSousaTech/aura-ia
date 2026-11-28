@@ -355,3 +355,97 @@ def test_avisos_parametros_da_consulta():
 
 def test_avisos_vazio():
     assert cliente(Roteiro(login_ok(), (200, "null"))).avisos_recentes(T0) == []
+
+
+def test_avisos_ignora_entradas_estragadas():
+    ARABE = "".join(chr(0x660 + int(d)) for d in str(T0 + 8))
+    assert int(ARABE) == T0 + 8 and ARABE.isdigit() and not ARABE.isascii()
+    corpo = json.dumps({
+        str(T0 + 1): {"atividade": "estudo"},                 # boa
+        "abc": {"atividade": "estudo"},                       # chave não numérica
+        "12": {"atividade": "estudo"},                        # ts absurdo (1970)
+        str(T0 - 10): {"atividade": "estudo"},                # antes do corte desde_ts
+        str(T0 + 2): "estudo",                                # valor não é objeto
+        str(T0 + 3): {"atividade": 5},                        # nome não é texto
+        str(T0 + 4): {"atividade": "Rm -rf /"},               # nome fora do padrão
+        str(T0 + 5): {"atividade": ""},                       # nome vazio
+        str(T0 + 6): {"outra": "coisa"},                      # sem o campo
+        str(T0 + 7): {"atividade": "a" * 41},                 # nome longo demais
+        ARABE: {"atividade": "estudo"},                       # dígitos não-ASCII que int() aceitaria como T0 + 8
+    })
+    assert cliente(Roteiro(login_ok(), (200, corpo))).avisos_recentes(T0) == [(T0 + 1, "estudo")]
+
+
+def test_avisos_ts_absurdo_e_ignorado_mesmo_com_corte_zero():
+    """Com desde_ts=0 só o limite TS_MINIMO (relógio do ESP32/servidor certo) separa o lixo do aviso real."""
+    corpo = json.dumps({"12": {"atividade": "estudo"}, str(bf.TS_MINIMO - 1): {"atividade": "estudo"}, str(T0): {"atividade": "estudo"}})
+    assert cliente(Roteiro(login_ok(), (200, corpo))).avisos_recentes(0) == [(T0, "estudo")]
+
+
+def test_avisos_filtra_por_validas():
+    corpo = json.dumps({str(T0): {"atividade": "estudo"}, str(T0 + 1): {"atividade": "antiga"}})
+    http = Roteiro(login_ok(), (200, corpo))
+    assert cliente(http).avisos_recentes(T0, validas=["estudo", "faculdade"]) == [(T0, "estudo")]
+
+
+def test_avisos_sem_validas_aceita_qualquer_nome_bem_formado():
+    corpo = json.dumps({str(T0): {"atividade": "antiga_2"}})
+    assert cliente(Roteiro(login_ok(), (200, corpo))).avisos_recentes(T0) == [(T0, "antiga_2")]
+
+
+def test_avisos_validas_aceita_gerador():
+    corpo = json.dumps({str(T0): {"atividade": "estudo"}})
+    assert cliente(Roteiro(login_ok(), (200, corpo))).avisos_recentes(T0, validas=(x for x in ["estudo"])) == [(T0, "estudo")]
+
+
+@pytest.mark.parametrize("desde", [-1, 1.5, True, "1795500000", None])
+def test_avisos_desde_invalido(desde):
+    http = Roteiro()
+    with pytest.raises(ValueError, match="desde_ts"):
+        cliente(http).avisos_recentes(desde)
+    assert http.chamadas == []
+
+
+def test_avisos_formato_inesperado():
+    with pytest.raises(ErroFirebase, match="resposta inesperada"):
+        cliente(Roteiro(login_ok(), (200, "[1]"))).avisos_recentes(T0)
+
+
+# ======================================================================================
+# registrar_atividade
+# ======================================================================================
+def test_registrar_grava_com_o_relogio_do_servidor():
+    rel = Relogio(T0 + 0.9)
+    http = Roteiro(login_ok(), (200, '{"atividade":"academia"}'))
+    ts = cliente(http, rel).registrar_atividade("academia", VALIDAS)
+    assert ts == T0                                             # trunca a fração
+    metodo, url, corpo = http.chamadas[1]
+    assert metodo == "PUT" and corpo == {"atividade": "academia"}
+    assert urllib.parse.urlparse(url).path == f"/atividades/{T0}.json"
+    assert http.consulta(1)["auth"] == [TOKEN]
+
+
+@pytest.mark.parametrize("nome", ["xyz", "", "ACADEMIA", None, 5, ["academia"], "academia "])
+def test_registrar_recusa_nome_fora_da_lista_sem_chamar_a_rede(nome):
+    http = Roteiro()
+    with pytest.raises(ValueError, match="atividade desconhecida"):
+        cliente(http).registrar_atividade(nome, VALIDAS)
+    assert http.chamadas == []
+
+
+def test_registrar_recusa_nome_mal_formado_mesmo_se_estiver_na_lista():
+    http = Roteiro()
+    with pytest.raises(ValueError):
+        cliente(http).registrar_atividade("Rm -rf", ["Rm -rf"])
+    assert http.chamadas == []
+
+
+def test_registrar_aceita_atividade_da_rotina():
+    http = Roteiro(login_ok(), (200, '{"atividade":"se_arrumar"}'))
+    assert cliente(http).registrar_atividade("se_arrumar", [*VALIDAS, "se_arrumar"]) == T0
+
+
+def test_registrar_mensagem_de_erro_corta_nome_enorme():
+    with pytest.raises(ValueError) as e:
+        cliente(Roteiro()).registrar_atividade("x" * 5000, VALIDAS)
+    assert len(str(e.value)) < 120
