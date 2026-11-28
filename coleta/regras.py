@@ -17,3 +17,13 @@ def categorizar(valor: float, limites: list[float], nomes: tuple[str, str, str])
     if valor < limites[1]:
         return nomes[1]
     return nomes[2]
+
+
+def categorias(temp_c: float, umid_pct: float, ldr_raw: int, cfg: dict) -> tuple[str, str, str]:
+    """(temp_cat, umid_cat, luz_cat) a partir dos números e do config.yaml."""
+    luz = 4095 - ldr_raw if cfg["luz"].get("invertido", False) else ldr_raw
+    return (
+        categorizar(temp_c, cfg["temperatura_c"]["limites"], TEMP_NOMES),
+        categorizar(umid_pct, cfg["umidade_pct"]["limites"], UMID_NOMES),
+        categorizar(luz, cfg["luz"]["limites"], LUZ_NOMES),
+    )
