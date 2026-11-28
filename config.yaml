@@ -1,0 +1,10 @@
+# Limiares que transformam números em categorias (ajuste olhando os seus dados).
+# Regra: valor < limites[0] -> 1ª categoria | < limites[1] -> 2ª | senão 3ª.
+temperatura_c:          # DHT11 erra cerca de ±2 °C
+  limites: [26, 31]     # <26 amena | 26 a <31 quente | >=31 muito_quente
+umidade_pct:            # DHT11 erra cerca de ±5 %
+  limites: [30, 60]     # <30 seca | 30 a <60 confortavel | >=60 umida
+luz:                    # ADC de 12 bits: 0 a 4095
+  invertido: false      # true se o seu módulo der valor MAIOR no escuro
+  limites: [1200, 2800] # <1200 baixa | 1200 a <2800 media | >=2800 alta
+semente_sugestoes: 42   # deixa as sugestões de frase reprodutíveis
