@@ -65,3 +65,55 @@ def montar_registro(leitura: Leitura, id_: int, cfg: dict, pergunta: str, respos
         "temp_cat": temp_cat, "umid_cat": umid_cat, "luz_cat": luz_cat,
         "pergunta": pergunta, "resposta": resposta, "fonte_resposta": fonte,
     }
+
+
+def rodar(ser, caminho_csv: str | Path, cfg: dict, entrada: Callable[[str], str] = input,
+          saida: Callable[..., None] = print, agora: Callable[[], datetime] = datetime.now) -> int:
+    """Loop principal. `ser` precisa de readline(), write(bytes) e reset_input_buffer().
+    Termina com Ctrl+C e devolve quantas amostras foram salvas."""
+    rng = random.Random(cfg.get("semente_sugestoes", 42))
+    salvas = 0
+    try:
+        while True:
+            bruto = ser.readline()
+            if not bruto:
+                continue
+            linha = bruto.decode("utf-8", errors="replace").strip()
+            try:
+                leitura = parse_linha(linha)
+            except ProtocoloInvalido as erro:
+                saida(f"[aviso] linha ignorada: {erro}")
+                continue
+            if leitura is None:
+                if linha.startswith("#"):
+                    saida(linha)
+                continue
+            if leitura.tipo == "D":
+                saida(_status(leitura), end="\r", flush=True)
+                continue
+            # tipo "B": botão apertado
+            if not leitura.dht_ok:
+                saida("\nDHT11 sem leitura válida (nan). Espere 2 segundos e aperte de novo.")
+                ser.write(b"NAK,dht\n")
+                continue
+            temp_cat, umid_cat, luz_cat = categorias(leitura.temp_c, leitura.umid_pct, leitura.ldr_raw, cfg)
+            sugestao = sugerir_resposta(temp_cat, umid_cat, luz_cat, leitura.nivel, rng)
+            saida(f"\n{_status(leitura)}\nCategorias: temp={temp_cat} umid={umid_cat} luz={luz_cat}")
+            pergunta = entrada(f"Pergunta [Enter = '{PERGUNTA_PADRAO}']: ").strip() or PERGUNTA_PADRAO
+            resposta = entrada(f"Resposta [Enter = sugestão | x = descartar]\n  sugestão: {sugestao}\n> ").strip()
+            if resposta.lower() == "x":
+                ser.write(b"NAK,descartado\n")
+                saida("Descartada.")
+            else:
+                fonte = "manual" if resposta else "sugestao"
+                id_ = proximo_id(caminho_csv)
+                registro = montar_registro(leitura, id_, cfg, pergunta, resposta or sugestao, fonte,
+                                           agora().isoformat(timespec="seconds"))
+                anexar_csv(caminho_csv, registro)
+                ser.write(f"ACK,{id_}\n".encode("utf-8"))
+                salvas += 1
+                saida(f"Salva #{id_} em {caminho_csv}")
+            ser.reset_input_buffer()  # descarta a telemetria que acumulou enquanto você digitava
+    except KeyboardInterrupt:
+        saida(f"\nEncerrado. {salvas} amostra(s) salva(s) nesta sessão.")
+    return salvas
