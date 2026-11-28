@@ -227,3 +227,79 @@ def test_proxima_nao_anuncia_bloco_colado_da_mesma_atividade():
 def test_sem_avisos_vale_a_rotina_e_sem_rotina_e_livre(aula):
     assert ro.atividade_efetiva(aula, [], em(0, 15)) == ("faculdade", "rotina")
     assert ro.atividade_efetiva(aula, [], em(5, 15)) == ("livre", "livre")
+
+
+def test_aviso_vale_ate_o_proximo_bloco_comecar(aula):
+    avisos = [(ts(em(0, 11, 30)), "estudo")]
+    assert ro.atividade_efetiva(aula, avisos, em(0, 12, 0)) == ("estudo", "aviso")
+    assert ro.atividade_efetiva(aula, avisos, em(0, 12, 59, 59)) == ("estudo", "aviso")
+    # às 13:00 começa "se_arrumar": a rotina volta, mesmo o aviso tendo só 1h30
+    assert ro.atividade_efetiva(aula, avisos, em(0, 13, 0, 0)) == ("se_arrumar", "rotina")
+    assert ro.atividade_efetiva(aula, avisos, em(0, 13, 10)) == ("se_arrumar", "rotina")
+
+
+def test_aviso_dado_no_meio_de_um_bloco_vale_por_cima_dele(aula):
+    avisos = [(ts(em(0, 15, 0)), "freela")]   # a faculdade começou às 14h, antes do aviso
+    assert ro.atividade_efetiva(aula, avisos, em(0, 16, 30)) == ("freela", "aviso")
+
+
+def test_aviso_expira_pela_idade_com_limite_inclusivo(aula):
+    avisos = [(ts(em(5, 9, 0)), "estudo")]   # sábado 09:00, validade 4 h
+    assert ro.atividade_efetiva(aula, avisos, em(5, 13, 0, 0)) == ("estudo", "aviso")
+    assert ro.atividade_efetiva(aula, avisos, em(5, 13, 0, 1)) == ("livre", "livre")
+
+
+def test_validade_menor_expira_antes():
+    r = montar(bloco("seg", "18:00", "19:00", "x"), validade=1)
+    avisos = [(ts(em(0, 10, 0)), "estudo")]
+    assert ro.atividade_efetiva(r, avisos, em(0, 10, 59)) == ("estudo", "aviso")
+    assert ro.atividade_efetiva(r, avisos, em(0, 11, 10)) == ("livre", "livre")
+
+
+def test_aviso_do_futuro_e_ignorado(aula):
+    avisos = [(ts(em(0, 16, 0)), "freela")]
+    assert ro.atividade_efetiva(aula, avisos, em(0, 15, 0)) == ("faculdade", "rotina")
+
+
+def test_o_aviso_mais_recente_vence_mesmo_fora_de_ordem(aula):
+    avisos = [(ts(em(5, 10, 0)), "b"), (ts(em(5, 9, 0)), "a"), (ts(em(5, 11, 0)), "c")]
+    assert ro.atividade_efetiva(aula, avisos, em(5, 11, 30)) == ("c", "aviso")
+
+
+def test_aviso_dado_no_mesmo_instante_do_inicio_do_bloco_vale(aula):
+    avisos = [(ts(em(0, 14, 0, 0)), "freela")]
+    assert ro.atividade_efetiva(aula, avisos, em(0, 14, 30)) == ("freela", "aviso")
+
+
+def test_aviso_atravessa_a_meia_noite_se_nenhum_bloco_comecou(aula):
+    avisos = [(ts(em(4, 23, 0)), "editando_video")]   # sexta 23h
+    assert ro.atividade_efetiva(aula, avisos, em(5, 1, 0)) == ("editando_video", "aviso")   # sábado 01h
+
+
+def test_aviso_longo_atravessa_o_fim_de_semana_ate_o_bloco_de_segunda():
+    r = montar(bloco("seg-sex", "13:00", "14:00", "se_arrumar"), validade=48)
+    avisos = [(ts(em(6, 20, 0)), "editando_video")]   # domingo 20h
+    assert ro.atividade_efetiva(r, avisos, em(7, 1, 0)) == ("editando_video", "aviso")          # segunda 01h
+    assert ro.atividade_efetiva(r, avisos, em(7, 12, 59)) == ("editando_video", "aviso")        # 17h depois, ainda sem bloco
+    assert ro.atividade_efetiva(r, avisos, em(7, 13, 0)) == ("se_arrumar", "rotina")            # começou outro bloco
+
+
+def test_instante_com_fuso_tambem_funciona_em_atividade_efetiva(aula):
+    utc = timezone.utc
+    assert ro.atividade_efetiva(aula, [], datetime(2026, 11, 23, 18, 0, tzinfo=utc)) == ("faculdade", "rotina")   # 15:00 local
+
+
+# ---------- contexto para o modelo ----------
+def test_contexto_tem_os_campos_esperados(aula):
+    ctx = ro.contexto_rotina(aula, [], em(0, 13, 20))
+    assert ctx == {
+        "dia_semana": "seg", "hora_local": "13:20", "periodo": "tarde",
+        "atividade": "se_arrumar", "origem": "rotina",
+        "proxima": "faculdade", "minutos_ate_proxima": 40,
+    }
+
+
+def test_contexto_sem_proxima_atividade():
+    ctx = ro.contexto_rotina(montar(), [], em(5, 8, 5))
+    assert ctx["proxima"] is None and ctx["minutos_ate_proxima"] is None
+    assert ctx["atividade"] == "livre" and ctx["periodo"] == "manha" and ctx["dia_semana"] == "sab"
