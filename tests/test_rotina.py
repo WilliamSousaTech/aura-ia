@@ -149,3 +149,81 @@ def test_inicio_nao_pode_ser_24_00_mas_o_fim_pode():
     with pytest.raises(ValueError, match="fora do intervalo"):
         montar(bloco("seg", "24:00", "02:00", "x"))
     montar(bloco("seg", "22:00", "24:00", "x"))   # não levanta
+
+
+def test_fim_00_00_significa_meia_noite():
+    assert montar(bloco("seg", "22:00", "00:00", "x")).blocos == (ro.Bloco(0, 1320, 1440, "x"),)
+    assert montar(bloco("seg", "22:00", "24:00", "x")).blocos == (ro.Bloco(0, 1320, 1440, "x"),)
+
+
+# ---------- período do dia e atividade na rotina ----------
+@pytest.mark.parametrize("h,m,esperado", [
+    (0, 0, "madrugada"), (4, 59, "madrugada"), (5, 0, "manha"), (11, 59, "manha"),
+    (12, 0, "tarde"), (17, 59, "tarde"), (18, 0, "noite"), (23, 59, "noite"),
+])
+def test_periodo_do_dia(h, m, esperado):
+    assert ro.periodo_do_dia(em(0, h, m)) == esperado
+
+
+def test_inicio_do_bloco_e_inclusivo_e_o_fim_e_exclusivo(aula):
+    assert ro.atividade_na_rotina(aula, em(0, 12, 59, 59)) is None
+    assert ro.atividade_na_rotina(aula, em(0, 13, 0, 0)) == "se_arrumar"
+    assert ro.atividade_na_rotina(aula, em(0, 13, 59, 59)) == "se_arrumar"
+    assert ro.atividade_na_rotina(aula, em(0, 14, 0, 0)) == "faculdade"
+    assert ro.atividade_na_rotina(aula, em(0, 17, 59, 59)) == "faculdade"
+    assert ro.atividade_na_rotina(aula, em(0, 18, 0, 0)) is None
+
+
+def test_fim_de_semana_sem_bloco_e_none(aula):
+    assert ro.atividade_na_rotina(aula, em(5, 15)) is None   # sábado
+
+
+def test_fuso_instante_com_fuso_e_convertido_para_utc_menos_3(aula):
+    utc = timezone.utc
+    assert ro.atividade_na_rotina(aula, datetime(2026, 11, 23, 16, 20, tzinfo=utc)) == "se_arrumar"   # 13:20 local
+    assert ro.atividade_na_rotina(aula, datetime(2026, 11, 23, 15, 20, tzinfo=utc)) is None           # 12:20 local
+    sabado_noite = montar(bloco("sab", "23:00", "24:00", "x"))
+    # domingo 02:30 em UTC ainda é sábado 23:30 em Fortaleza
+    assert ro.atividade_na_rotina(sabado_noite, datetime(2026, 11, 29, 2, 30, tzinfo=utc)) == "x"
+    assert ro.periodo_do_dia(datetime(2026, 11, 23, 2, 0, tzinfo=utc)) == "noite"   # 23:00 do dia anterior
+
+
+# ---------- próxima atividade ----------
+def test_proxima_arredonda_minutos_para_cima(aula):
+    assert ro.proxima_atividade(aula, em(0, 13, 35, 30)) == ("faculdade", 25)   # faltam 24,5 min
+    assert ro.proxima_atividade(aula, em(0, 13, 59, 0)) == ("faculdade", 1)
+    assert ro.proxima_atividade(aula, em(0, 13, 59, 59)) == ("faculdade", 1)
+
+
+def test_proxima_e_sempre_depois_do_instante_atual(aula):
+    # às 14:00:00 a faculdade já começou: a próxima é a de amanhã
+    assert ro.proxima_atividade(aula, em(0, 14, 0, 0)) == ("se_arrumar", 23 * 60)
+    assert ro.proxima_atividade(aula, em(0, 18, 30)) == ("se_arrumar", 18 * 60 + 30)
+
+
+def test_proxima_pula_o_fim_de_semana(aula):
+    assert ro.proxima_atividade(aula, em(4, 19, 0)) == ("se_arrumar", 66 * 60)   # sexta 19h -> segunda 13h
+
+
+def test_proxima_sem_blocos_ou_fora_do_horizonte():
+    assert ro.proxima_atividade(montar(), em(0, 10)) is None
+    r = montar(bloco("seg", "08:00", "09:00", "x"))
+    assert ro.proxima_atividade(r, em(0, 8, 30)) == ("x", 7 * 24 * 60 - 30)
+    assert ro.proxima_atividade(r, em(0, 8, 30), horizonte_dias=6) is None
+
+
+def test_proxima_nao_anuncia_a_continuacao_depois_da_meia_noite():
+    r = montar(bloco("sex", "22:00", "05:00", "dormir"), bloco("sab", "08:00", "09:00", "academia"))
+    # sexta 23:00: o 'início' de sábado 00:00 é a mesma noite de sono, não uma atividade nova
+    assert ro.proxima_atividade(r, em(4, 23, 0)) == ("academia", 9 * 60)
+
+
+def test_proxima_nao_anuncia_bloco_colado_da_mesma_atividade():
+    r = montar(bloco("seg", "08:00", "10:00", "x"), bloco("seg", "10:00", "11:00", "x"), bloco("seg", "12:00", "13:00", "y"))
+    assert ro.proxima_atividade(r, em(0, 8, 30)) == ("y", 210)
+
+
+# ---------- atividade efetiva (aviso x rotina) ----------
+def test_sem_avisos_vale_a_rotina_e_sem_rotina_e_livre(aula):
+    assert ro.atividade_efetiva(aula, [], em(0, 15)) == ("faculdade", "rotina")
+    assert ro.atividade_efetiva(aula, [], em(5, 15)) == ("livre", "livre")
