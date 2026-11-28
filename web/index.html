@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Assistente do ambiente</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230B6E8E'/%3E%3Cpath d='M6 20h6l3-9 4 13 3-7h4' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --fundo: #E9EFF2;
+  --papel: #FFFFFF;
+  --tinta: #14212B;
+  --tinta2: #51636F;
+  --linha: #C5D1D8;
+  --acento: #0B6E8E;
+  --sobre-acento: #FFFFFF;
+  --erro: #A8261D;
+  --ok: #1B7A4B;
+  --atencao: #8A5A00;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fundo: #0E1820;
+    --papel: #162530;
+    --tinta: #E6EDF1;
+    --tinta2: #9FB1BC;
+    --linha: #2A3B46;
+    --acento: #58B7D8;
+    --sobre-acento: #0E1820;
+    --erro: #FF8A80;
+    --ok: #7BD9A6;
+    --atencao: #F2C066;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--fundo); color: var(--tinta); font-family: var(--sans); font-size: 16px; line-height: 1.4; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+
+.app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; max-width: 44rem; margin: 0 auto; }
+
+/* topo */
+.topo { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; padding: .8rem 1rem .2rem; }
+.topo h1 { margin: 0; font-size: 1.05rem; font-weight: 650; letter-spacing: .01em; }
+.status { margin: 0; font-size: .78rem; color: var(--tinta2); display: flex; align-items: center; gap: .4rem; }
+.status::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: var(--tinta2); }
+.status.ok::before { background: var(--ok); }
+.status.erro::before { background: var(--erro); }
+.status.demo::before { background: var(--atencao); }
+.faixa-demo { margin: .3rem 1rem 0; padding: .45rem .7rem; border: 1px solid var(--atencao); border-radius: .5rem; font-size: .82rem; color: var(--atencao); }
+
+/* painel do dia e leituras */
+.painel { padding: .35rem 1rem .6rem; border-bottom: 1px solid var(--linha); }
+.linha-dia { position: relative; height: .9rem; margin-top: .55rem; }
+.trilho { position: absolute; inset: 0; border-radius: .45rem; background: var(--linha); overflow: hidden; }
+.seg { position: absolute; top: 0; bottom: 0; opacity: .92; }
+.seg + .seg { box-shadow: -1px 0 0 var(--fundo); }
+.marca { position: absolute; top: -.3rem; bottom: -.3rem; width: 2px; margin-left: -1px; background: var(--tinta); border-radius: 1px; }
+.marca::before { content: ""; position: absolute; top: -.2rem; left: 50%; width: .5rem; height: .5rem; margin-left: -.25rem; border-radius: 50%; background: var(--tinta); }
+.horas { display: flex; justify-content: space-between; margin-top: .25rem; font-size: .68rem; color: var(--tinta2); font-variant-numeric: tabular-nums; }
+.resumo-dia { margin: .4rem 0 .5rem; font-size: .92rem; }
+.leituras { display: flex; margin: 0; }
+.leituras > div { padding: 0 1rem; border-left: 1px solid var(--linha); }
+.leituras > div:first-child { padding-left: 0; border-left: 0; }
+.leituras dt { font-size: .72rem; color: var(--tinta2); }
+.leituras dd { margin: 0; font-size: 1.2rem; font-weight: 620; font-variant-numeric: tabular-nums; }
+.frescor { margin: .35rem 0 0; font-size: .74rem; color: var(--tinta2); }
+.frescor.velho { color: var(--atencao); }
+
+/* conversa */
+.conversa { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 1rem; list-style: none; display: flex; flex-direction: column; gap: .65rem; overscroll-behavior: contain; }
+.msg { max-width: 86%; padding: .6rem .85rem; overflow-wrap: anywhere; }
+.msg p { margin: 0; white-space: pre-wrap; }
+.msg small { display: block; margin-top: .35rem; font-family: var(--sans); font-size: .72rem; line-height: 1.3; color: var(--tinta2); }
+.msg.eu { align-self: flex-end; background: var(--acento); color: var(--sobre-acento); border-radius: 1.1rem 1.1rem .3rem 1.1rem; }
+.msg.ia { align-self: flex-start; background: var(--papel); border: 1px solid var(--linha); border-radius: 1.1rem 1.1rem 1.1rem .3rem; font-family: var(--serif); font-size: 1.04rem; line-height: 1.5; }
+.msg.sistema { align-self: center; max-width: 94%; padding: .2rem .5rem; text-align: center; font-size: .85rem; color: var(--tinta2); }
+.msg.sistema.erro { color: var(--erro); }
+.msg.espera p { color: var(--tinta2); animation: respira 1.4s ease-in-out infinite; }
+@keyframes respira { 50% { opacity: .45; } }
+
+/* sugestões, atividades, entrada */
+.sugestoes { display: flex; gap: .45rem; padding: 0 1rem .5rem; overflow-x: auto; scrollbar-width: none; }
+.sugestoes::-webkit-scrollbar { display: none; }
+.sugestoes[hidden] { display: none; }
+.sug { flex: none; padding: .45rem .8rem; border: 1px solid var(--linha); border-radius: 999px; background: transparent; font-size: .88rem; }
+.atividades { display: flex; align-items: center; gap: .6rem; padding: .35rem 1rem; border-top: 1px solid var(--linha); }
+.atividades .rotulo { flex: none; font-size: .8rem; color: var(--tinta2); }
+.chips { display: flex; gap: .4rem; overflow-x: auto; padding: .15rem 0; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; padding: .4rem .75rem; border: 1px solid var(--linha); border-radius: 999px; background: var(--papel); font-size: .85rem; }
+.chip[aria-pressed="true"] { background: var(--tinta); border-color: var(--tinta); color: var(--papel); }
+.chip:disabled { opacity: .6; cursor: wait; }
+.entrada { display: flex; align-items: center; gap: .5rem; padding: .35rem 1rem .5rem; }
+.entrada input[type="text"] { flex: 1; min-width: 0; padding: .7rem .95rem; border: 1px solid var(--linha); border-radius: 1.5rem; background: var(--papel); font-size: 1rem; }
+.entrada input[type="text"]::placeholder { color: var(--tinta2); }
+.icone { flex: none; width: 2.9rem; height: 2.9rem; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--linha); background: var(--papel); }
+.icone svg { width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.icone.enviar { background: var(--acento); border-color: var(--acento); color: var(--sobre-acento); }
+.icone:disabled { opacity: .45; cursor: not-allowed; }
+.icone.ouvindo { background: var(--acento); border-color: var(--acento); color: var(--sobre-acento); animation: pulso 1.3s ease-out infinite; }
+@keyframes pulso { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--acento) 55%, transparent); } 100% { box-shadow: 0 0 0 .9rem transparent; } }
+.dica { margin: 0; padding: 0 1rem .3rem; font-size: .76rem; color: var(--tinta2); }
+.dica[hidden] { display: none; }
+.rodape { padding: 0 1rem max(.8rem, env(safe-area-inset-bottom)); font-size: .72rem; color: var(--tinta2); }
+.rodape label { display: inline-flex; align-items: center; gap: .4rem; margin-bottom: .3rem; font-size: .8rem; color: var(--tinta); }
+.rodape input { width: 1.05rem; height: 1.05rem; accent-color: var(--acento); }
+.rodape p { margin: 0; }
+.toast { position: fixed; left: 50%; bottom: 7.5rem; transform: translateX(-50%); max-width: 90vw; padding: .55rem .95rem; border-radius: .6rem; background: var(--tinta); color: var(--papel); font-size: .88rem; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.toast.on { opacity: 1; }
+.toast.erro { background: var(--erro); color: #fff; }
+@media (prefers-reduced-motion: reduce) {
+  .msg.espera p, .icone.ouvindo { animation: none; }
+  .toast { transition: none; }
+}
+/* telas baixas: a página inteira rola em vez de espremer a conversa */
+@media (max-height: 700px) {
+  .app { height: auto; min-height: 100vh; min-height: 100dvh; }
+  .conversa { flex: 1 0 11rem; }
+}
+@media (max-width: 360px) { .leituras > div { padding: 0 .6rem; } .leituras dd { font-size: 1.05rem; } }
+</style>
+</head>
+<body>
+<noscript>Esta página precisa de JavaScript para funcionar.</noscript>
+<div class="app">
+  <header class="topo">
+    <h1>Assistente do ambiente</h1>
+    <p id="status" class="status" role="status">Conectando</p>
+  </header>
+  <p id="faixa-demo" class="faixa-demo" hidden>Modo demonstração: as respostas desta tela não vêm da IA e os valores são de exemplo.</p>
+
+  <section class="painel" aria-label="Seu dia e as leituras do sensor">
+    <div class="linha-dia" id="linha-dia">
+      <div class="trilho" id="trilho"></div>
+      <div class="marca" id="marca" hidden></div>
+    </div>
+    <div class="horas" aria-hidden="true"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>24h</span></div>
+    <p class="resumo-dia" id="resumo-dia">Buscando a sua rotina.</p>
+    <dl class="leituras">
+      <div><dt>Temperatura</dt><dd id="v-temp">--</dd></div>
+      <div><dt>Umidade</dt><dd id="v-umid">--</dd></div>
+      <div><dt>Luz</dt><dd id="v-luz">--</dd></div>
+    </dl>
+    <p class="frescor" id="frescor"></p>
+  </section>
+
+  <ol class="conversa" id="conversa" role="log" aria-live="polite" aria-label="Conversa"></ol>
+
+  <div class="sugestoes" id="sugestoes">
+    <button type="button" class="sug">Como está o ambiente?</button>
+    <button type="button" class="sug">Está calor?</button>
+    <button type="button" class="sug">O que devo fazer agora?</button>
+  </div>
+
+  <div class="atividades">
+    <span class="rotulo" id="rotulo-chips">Estou</span>
+    <div class="chips" id="chips" role="group" aria-labelledby="rotulo-chips"></div>
+  </div>
+
+  <form class="entrada" id="form" autocomplete="off">
+    <button type="button" class="icone" id="mic" aria-label="Falar a pergunta" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <input type="text" id="texto" enterkeyhint="send" autocapitalize="sentences" placeholder="Pergunte sobre o ambiente" aria-label="Sua pergunta">
+    <button type="submit" class="icone enviar" id="enviar" aria-label="Enviar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+    </button>
+  </form>
+  <p class="dica" id="dica-mic" hidden></p>
+
+  <footer class="rodape">
+    <label><input type="checkbox" id="voz" checked> Ler as respostas em voz alta</label>
+    <p>Protótipo de estudante, ainda em calibração. O DHT11 pode errar cerca de 2 °C e o sensor de luz é simples. As respostas são orientação geral, não medição oficial nem conselho de saúde.</p>
+  </footer>
+  <div class="toast" id="aviso" role="status" aria-live="polite"></div>
+</div>
+
+<script>
+/*
+  Contrato com o servidor (a mesma origem que serve esta página):
+    GET  /estado     -> { leitura: {ts, temp_c, umid_pct, ldr, ha_segundos, luz_texto?} | null,
+                          contexto: {hora_local:"HH:MM", atividade, origem:"aviso"|"rotina"|"livre", proxima, minutos_ate_proxima},
+                          linha_do_dia: [{inicio:"HH:MM", fim:"HH:MM", atividade}], atividades: ["trabalho", ...] }
+    POST /perguntar  {texto} -> { resposta, origem_resposta:"modelo"|"provisorio", incerteza? }
+    POST /atividade  {atividade} -> { ok: true }
+  Abrindo o arquivo direto no navegador (file://) ou com ?demo=1, a página usa respostas de demonstração.
+*/
+(() => {
+  "use strict";
+
+  const NOMES = {
+    trabalho: "Trabalho", faculdade: "Faculdade", academia: "Academia", estudo: "Estudo", projeto: "Projeto",
+    freela: "Freela", descanso: "Descanso", dormir: "Dormindo", compromisso: "Compromisso", livre: "Livre",
+    se_arrumar: "Me arrumando", almoco_livre: "Almoço e tempo livre", manha_livre: "Manhã livre",
+    jantar_dormir: "Jantar e dormir"
+  };
+  const CORES = {
+    trabalho: "#5B7DB1", faculdade: "#8A6FB5", academia: "#D2793B", dormir: "#3F4E66", jantar_dormir: "#3F4E66",
+    se_arrumar: "#C9A23D", almoco_livre: "#8FB59A", manha_livre: "#8FB59A", livre: "#8FB59A",
+    estudo: "#4DA6A0", projeto: "#4DA6A0", freela: "#4DA6A0", descanso: "#8FB59A", compromisso: "#B5738A"
+  };
+  const ATIVIDADES_PADRAO = ["trabalho", "faculdade", "academia", "estudo", "projeto", "freela", "descanso", "dormir", "compromisso"];
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    status: $("status"), faixaDemo: $("faixa-demo"), trilho: $("trilho"), marca: $("marca"), resumo: $("resumo-dia"),
+    temp: $("v-temp"), umid: $("v-umid"), luz: $("v-luz"), frescor: $("frescor"), conversa: $("conversa"),
+    sugestoes: $("sugestoes"), chips: $("chips"), form: $("form"), mic: $("mic"), texto: $("texto"),
+    enviar: $("enviar"), dicaMic: $("dica-mic"), voz: $("voz"), aviso: $("aviso")
+  };
+
+  const params = new URLSearchParams(location.search);
+  const DEMO = location.protocol === "file:" || params.get("demo") === "1";
+
+  function nome(slug) {
+    if (NOMES[slug]) return NOMES[slug];
+    const t = String(slug || "").replace(/_/g, " ").trim();
+    return t ? t.charAt(0).toUpperCase() + t.slice(1) : "Livre";
+  }
+  function cor(slug) { return CORES[slug] || "#98A6AE"; }
+  function minutosDoDia(hhmm) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || ""));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  }
+  function textoMinutos(min) {
+    if (min < 60) return min + " min";
+    const h = Math.floor(min / 60), r = min % 60;
+    return r ? h + " h " + r + " min" : h + " h";
+  }
+  function textoSegundos(s) {
+    if (s < 60) return s + " s";
+    if (s < 3600) return Math.round(s / 60) + " min";
+    return textoMinutos(Math.round(s / 60));
+  }
+  const decimal = (n, casas) => n.toFixed(casas).replace(".", ",");
+
+  /* ---------- comunicação com o servidor ---------- */
+  class ErroApi extends Error {}
+
+  async function chamar(caminho, opcoes, limiteMs) {
+    if (DEMO) return demoApi(caminho, opcoes);
+    const ctl = new AbortController();
+    const relogio = setTimeout(() => ctl.abort(), limiteMs || 25000);
+    try {
+      const resp = await fetch(caminho, Object.assign({ headers: { "Content-Type": "application/json" }, signal: ctl.signal }, opcoes));
+      let corpo = null;
+      try { corpo = await resp.json(); } catch (_) { /* resposta sem JSON */ }
+      if (!resp.ok) {
+        const detalhe = corpo && (corpo.detalhe || corpo.detail);
+        throw new ErroApi(typeof detalhe === "string" ? detalhe : "O servidor devolveu erro " + resp.status + ".");
+      }
+      return corpo;
+    } catch (e) {
+      if (e instanceof ErroApi) throw e;
+      throw new ErroApi(e && e.name === "AbortError" ? "O servidor demorou demais para responder." : "Sem conexão com o servidor.");
+    } finally {
+      clearTimeout(relogio);
+    }
+  }
+
+  /* ---------- demonstração (sem servidor) ---------- */
+  const DEMO_BLOCOS = [
+    { inicio: "00:00", fim: "05:00", atividade: "dormir" }, { inicio: "08:00", fim: "11:00", atividade: "trabalho" },
+    { inicio: "11:00", fim: "13:00", atividade: "almoco_livre" }, { inicio: "13:00", fim: "14:00", atividade: "se_arrumar" },
+    { inicio: "14:00", fim: "18:00", atividade: "faculdade" }, { inicio: "20:00", fim: "22:00", atividade: "academia" },
+    { inicio: "22:00", fim: "24:00", atividade: "jantar_dormir" }
+  ];
+  let demoAviso = null;
+  function demoApi(caminho, opcoes) {
+    const corpo = opcoes && opcoes.body ? JSON.parse(opcoes.body) : {};
+    let dados;
+    if (caminho === "/estado") {
+      const agora = new Date();
+      const hora = String(agora.getHours()).padStart(2, "0") + ":" + String(agora.getMinutes()).padStart(2, "0");
+      const min = agora.getHours() * 60 + agora.getMinutes();
+      const atual = DEMO_BLOCOS.find((b) => minutosDoDia(b.inicio) <= min && min < minutosDoDia(b.fim));
+      const prox = DEMO_BLOCOS.find((b) => minutosDoDia(b.inicio) > min);
+      dados = {
+        leitura: { ts: 0, temp_c: 27.4, umid_pct: 52, ldr: 0, ha_segundos: 20 },
+        contexto: {
+          hora_local: hora, atividade: demoAviso || (atual ? atual.atividade : "livre"), origem: demoAviso ? "aviso" : (atual ? "rotina" : "livre"),
+          proxima: prox ? prox.atividade : null, minutos_ate_proxima: prox ? minutosDoDia(prox.inicio) - min : null
+        },
+        linha_do_dia: DEMO_BLOCOS, atividades: ATIVIDADES_PADRAO
+      };
+    } else if (caminho === "/perguntar") {
+      dados = {
+        resposta: "Esta é uma demonstração da tela. Com o servidor ligado, a resposta aparece aqui, gerada pelo modelo, com os números lidos pelo sensor.",
+        origem_resposta: "demonstracao"
+      };
+    } else if (caminho === "/atividade") {
+      demoAviso = corpo.atividade;
+      dados = { ok: true };
+    } else {
+      return Promise.reject(new ErroApi("Endereço desconhecido na demonstração."));
+    }
+    return new Promise((ok) => setTimeout(() => ok(dados), 350));
+  }
+
+  /* ---------- aviso rápido ---------- */
+  let relogioAviso = null;
+  function avisar(texto, erro) {
+    el.aviso.textContent = texto;
+    el.aviso.className = "toast on" + (erro ? " erro" : "");
+    clearTimeout(relogioAviso);
+    relogioAviso = setTimeout(() => { el.aviso.className = "toast" + (erro ? " erro" : ""); }, 3800);
+  }
+
+  function definirStatus(tipo, texto) {
+    el.status.className = "status " + tipo;
+    el.status.textContent = texto;
+  }
+
+  /* ---------- painel do dia ---------- */
+  function desenharLinhaDia(blocos, horaLocal) {
+    el.trilho.textContent = "";
+    (blocos || []).forEach((b) => {
+      const ini = minutosDoDia(b.inicio), fim = minutosDoDia(b.fim);
+      if (ini === null || fim === null || fim <= ini || fim > 1440) return;
+      const seg = document.createElement("span");
+      seg.className = "seg";
+      seg.style.left = (ini / 1440 * 100) + "%";
+      seg.style.width = ((fim - ini) / 1440 * 100) + "%";
+      seg.style.background = cor(b.atividade);
+      seg.title = b.inicio + " às " + b.fim + ": " + nome(b.atividade);
+      el.trilho.appendChild(seg);
+    });
+    const agora = minutosDoDia(horaLocal);
+    if (agora === null) {
+      el.marca.hidden = true;
+    } else {
+      el.marca.hidden = false;
+      el.marca.style.left = (agora / 1440 * 100) + "%";
+    }
+  }
+
+  function desenharResumo(ctx) {
+    el.resumo.textContent = "";
+    if (!ctx) { el.resumo.textContent = "Sem informação da rotina."; return; }
+    const forte = document.createElement("strong");
+    forte.textContent = nome(ctx.atividade);
+    el.resumo.append("Agora: ", forte, ctx.origem === "aviso" ? " (você avisou)" : "");
+    if (ctx.proxima && Number.isFinite(ctx.minutos_ate_proxima)) {
+      el.resumo.append(". Depois: " + nome(ctx.proxima) + " em " + textoMinutos(ctx.minutos_ate_proxima) + ".");
+    } else {
+      el.resumo.append(".");
+    }
+  }
+
+  function desenharLeitura(l) {
+    el.frescor.className = "frescor";
+    if (!l) {
+      el.temp.textContent = el.umid.textContent = el.luz.textContent = "--";
+      el.frescor.textContent = "Ainda não chegou nenhuma leitura do ESP32.";
+      el.frescor.className = "frescor velho";
+      return;
+    }
+    el.temp.textContent = Number.isFinite(l.temp_c) ? decimal(l.temp_c, 1) + " °C" : "--";
+    el.umid.textContent = Number.isFinite(l.umid_pct) ? Math.round(l.umid_pct) + " %" : "--";
+    const luz = l.luz_texto || (Number.isFinite(l.ldr) ? (l.ldr >= 2048 ? "forte" : "fraca") : "--");
+    el.luz.textContent = luz;
+    if (Number.isFinite(l.ha_segundos)) {
+      if (DEMO) {
+        el.frescor.textContent = "Valores de exemplo (demonstração).";
+      } else if (l.ha_segundos > 180) {
+        el.frescor.textContent = "Última leitura há " + textoSegundos(l.ha_segundos) + ". Confira se o ESP32 está ligado e com Wi-Fi.";
+        el.frescor.className = "frescor velho";
+      } else {
+        el.frescor.textContent = "Leitura de há " + textoSegundos(l.ha_segundos) + ".";
+      }
+    } else {
+      el.frescor.textContent = "";
+    }
+  }
+
+  let chipsChave = "";
+  function montarChips(lista, atual) {
+    const chave = lista.join("|");
+    if (chave !== chipsChave) {
+      el.chips.textContent = "";
+      lista.forEach((slug) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip";
+        b.dataset.slug = slug;
+        b.textContent = nome(slug);
+        b.addEventListener("click", () => registrarAtividade(slug));
+        el.chips.appendChild(b);
+      });
+      chipsChave = chave;
+    }
+    el.chips.querySelectorAll(".chip").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.slug === atual)));
+  }
+
+  function desenharEstado(e) {
+    const ctx = e && e.contexto ? e.contexto : null;
+    desenharLinhaDia(e && e.linha_do_dia, ctx && ctx.hora_local);
+    desenharResumo(ctx);
+    desenharLeitura(e ? e.leitura : null);
+    const lista = e && Array.isArray(e.atividades) && e.atividades.length ? e.atividades : ATIVIDADES_PADRAO;
+    montarChips(lista.filter((s) => typeof s === "string"), ctx ? ctx.atividade : null);
+  }
+
+  async function atualizarEstado() {
+    try {
+      desenharEstado(await chamar("/estado", {}, 8000));
+      if (DEMO) definirStatus("demo", "Demonstração"); else definirStatus("ok", "Conectado");
+    } catch (e) {
+      definirStatus("erro", e.message);
+    }
+  }
+
+  async function registrarAtividade(slug) {
+    el.chips.querySelectorAll(".chip").forEach((b) => { b.disabled = true; });
+    try {
+      await chamar("/atividade", { method: "POST", body: JSON.stringify({ atividade: slug }) });
+      avisar("Anotado: " + nome(slug) + ".");
+      await atualizarEstado();
+    } catch (e) {
+      avisar("Não consegui anotar. " + e.message, true);
+    } finally {
+      el.chips.querySelectorAll(".chip").forEach((b) => { b.disabled = false; });
+    }
+  }
+
+  /* ---------- conversa ---------- */
+  function adicionar(papel, texto, meta, classeExtra) {
+    const li = document.createElement("li");
+    li.className = "msg " + papel + (classeExtra ? " " + classeExtra : "");
+    const p = document.createElement("p");
+    p.textContent = texto;
+    li.appendChild(p);
+    if (meta) {
+      const m = document.createElement("small");
+      m.textContent = meta;
+      li.appendChild(m);
+    }
+    el.conversa.appendChild(li);
+    el.conversa.scrollTop = el.conversa.scrollHeight;
+    return li;
+  }
+
+  function metaDaResposta(r) {
+    const partes = [];
+    if (r.origem_resposta === "modelo") partes.push("Gerado pelo modelo treinado do zero.");
+    else if (r.origem_resposta === "provisorio") partes.push("Resposta provisória por regras: o modelo ainda não foi treinado.");
+    else if (r.origem_resposta === "demonstracao") partes.push("Demonstração, não é a IA.");
+    if (typeof r.incerteza === "string" && r.incerteza.trim()) partes.push(r.incerteza.trim());
+    return partes.join(" ");
+  }
+
+  let ocupado = false;
+  async function enviar(bruto) {
+    const pergunta = String(bruto || "").trim();
+    if (!pergunta || ocupado) return;
+    ocupado = true;
+    el.enviar.disabled = true;
+    el.sugestoes.hidden = true;
+    pararVoz();
+    adicionar("eu", pergunta);
+    const espera = adicionar("ia", "Pensando…", null, "espera");
+    try {
+      const r = await chamar("/perguntar", { method: "POST", body: JSON.stringify({ texto: pergunta }) });
+      espera.remove();
+      const resposta = r && typeof r.resposta === "string" && r.resposta.trim() ? r.resposta.trim() : "Não consegui montar uma resposta agora.";
+      adicionar("ia", resposta, metaDaResposta(r || {}));
+      falar(resposta);
+    } catch (e) {
+      espera.remove();
+      adicionar("sistema", e.message + " Sua pergunta voltou para a caixa de texto: toque em enviar para tentar de novo.", null, "erro");
+      el.texto.value = pergunta;
+    } finally {
+      ocupado = false;
+      el.enviar.disabled = false;
+    }
+  }
+
+  /* ---------- voz: falar a resposta ---------- */
+  function pararVoz() {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  }
+  function falar(texto) {
+    if (!el.voz.checked || !("speechSynthesis" in window)) return;
+    const u = new SpeechSynthesisUtterance(texto);
+    u.lang = "pt-BR";
+    const v = window.speechSynthesis.getVoices().find((x) => x.lang && x.lang.toLowerCase().startsWith("pt"));
+    if (v) u.voice = v;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(u);
+  }
+
+  /* ---------- voz: ouvir a pergunta ---------- */
+  const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const micDisponivel = Boolean(Reconhecimento) && window.isSecureContext;
+  let rec = null, ouvindo = false;
+
+  function mostrarMic() {
+    el.mic.classList.toggle("ouvindo", ouvindo);
+    el.mic.setAttribute("aria-pressed", String(ouvindo));
+    el.mic.setAttribute("aria-label", ouvindo ? "Parar de ouvir" : "Falar a pergunta");
+    el.texto.placeholder = ouvindo ? "Estou ouvindo…" : "Pergunte sobre o ambiente";
+  }
+  function erroDoMic(codigo) {
+    switch (codigo) {
+      case "not-allowed": case "service-not-allowed": return "Permita o uso do microfone no navegador para falar.";
+      case "no-speech": return "Não ouvi nada. Toque no microfone e fale de novo.";
+      case "audio-capture": return "Não encontrei um microfone neste aparelho.";
+      case "network": return "O reconhecimento de voz precisa de internet.";
+      default: return "Não consegui entender o áudio. Tente de novo ou digite.";
+    }
+  }
+  function alternarMic() {
+    if (ouvindo) { rec.cancelado = true; rec.abort(); return; }
+    pararVoz();
+    rec = new Reconhecimento();
+    rec.lang = "pt-BR";
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    rec.cancelado = false;
+    rec.erro = null;
+    let final = "";
+    rec.onresult = (ev) => {
+      let parcial = "";
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) final += t; else parcial += t;
+      }
+      el.texto.value = (final + parcial).trim();
+    };
+    rec.onerror = (ev) => { if (ev.error !== "aborted") rec.erro = ev.error; };
+    rec.onend = () => {
+      ouvindo = false;
+      mostrarMic();
+      if (rec.cancelado) { el.texto.value = ""; return; }
+      const dito = el.texto.value.trim();
+      if (rec.erro && !dito) { avisar(erroDoMic(rec.erro), true); return; }
+      if (!dito) return;
+      if (ocupado) { avisar("Espere a resposta e toque em enviar.", false); return; }
+      el.texto.value = "";
+      enviar(dito);
+    };
+    try {
+      rec.start();
+      ouvindo = true;
+      mostrarMic();
+    } catch (_) {
+      ouvindo = false;
+      mostrarMic();
+      avisar("Não consegui ligar o microfone agora.", true);
+    }
+  }
+
+  /* ---------- ligações ---------- */
+  el.form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const t = el.texto.value;
+    el.texto.value = "";
+    enviar(t);
+  });
+  el.sugestoes.querySelectorAll(".sug").forEach((b) => b.addEventListener("click", () => enviar(b.textContent)));
+  el.voz.addEventListener("change", () => {
+    if (!el.voz.checked) pararVoz();
+    try { localStorage.setItem("voz", el.voz.checked ? "1" : "0"); } catch (_) { /* armazenamento indisponível */ }
+  });
+  try { if (localStorage.getItem("voz") === "0") el.voz.checked = false; } catch (_) { /* idem */ }
+
+  if (micDisponivel) {
+    el.mic.addEventListener("click", alternarMic);
+  } else {
+    el.mic.disabled = true;
+    el.dicaMic.hidden = false;
+    el.dicaMic.textContent = Reconhecimento
+      ? "O microfone do navegador só funciona em conexão segura (HTTPS). Por enquanto, use o ditado do teclado do celular ou digite."
+      : "Este navegador não tem reconhecimento de voz. Use o ditado do teclado do celular ou digite.";
+  }
+
+  el.faixaDemo.hidden = !DEMO;
+  adicionar("sistema", "Oi! Eu falo sobre o ambiente do seu quarto: temperatura, umidade, luz e a sua rotina do dia.");
+  atualizarEstado();
+  setInterval(() => { if (!document.hidden) atualizarEstado(); }, 15000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizarEstado(); });
+})();
+</script>
+</body>
+</html>
