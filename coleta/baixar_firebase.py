@@ -139,3 +139,14 @@ def ultimo_ts(leituras: Iterable[Leitura]) -> Optional[int]:
 def ts_para_local(ts: int) -> str:
     """'2023-11-14 19:13:20' para o ts em UTC convertido para UTC-3."""
     return datetime.fromtimestamp(ts, tz=FUSO_LOCAL).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def encontrar_buracos(leituras: Iterable[Leitura], limite_s: int = BURACO_S) -> List[Tuple[int, int, int]]:
+    """Intervalos (ts_antes, ts_depois, duracao_s) em que duas leituras seguidas distam mais que `limite_s`."""
+    ordenadas = sorted(leituras, key=lambda l: l.ts)
+    buracos = []
+    for anterior, atual in zip(ordenadas, ordenadas[1:]):
+        dif = atual.ts - anterior.ts
+        if dif > limite_s:
+            buracos.append((anterior.ts, atual.ts, dif))
+    return buracos
