@@ -1,0 +1,22 @@
+# Rotina semanal. Usada para saber a atividade atual e a próxima ("faculdade em 25 min").
+#
+# REGRAS DO ARQUIVO
+#  - Horários SEMPRE entre aspas: "13:30". Sem aspas o YAML lê como número e o programa recusa.
+#  - dias: "seg-sex", "sab,dom", "sab-seg" (dá a volta na semana) ou uma lista.
+#  - atividade: minúsculas, números e _ (sem acento, sem espaço). Use nomes genéricos se for compartilhar o projeto.
+#  - Blocos do mesmo dia não podem se sobrepor. Um bloco pode atravessar a meia-noite ("22:00" até "05:00").
+#  - Tudo o que não está listado conta como "livre".
+#  - Um aviso dado na página ("estou na academia") vale por até aviso_validade_h horas, ou até o próximo
+#    bloco da rotina começar, o que vier primeiro.
+
+aviso_validade_h: 4
+
+blocos:
+  - {dias: "seg-qua", inicio: "08:00", fim: "11:00", atividade: trabalho}
+  - {dias: "qui-sex", inicio: "08:00", fim: "11:00", atividade: manha_livre}    # projeto, estudo ou conteúdo
+  - {dias: "seg-sex", inicio: "11:00", fim: "13:00", atividade: almoco_livre}
+  - {dias: "seg-sex", inicio: "13:00", fim: "14:00", atividade: se_arrumar}
+  - {dias: "seg-sex", inicio: "14:00", fim: "18:00", atividade: faculdade}      # fim provisório (17h ou 18h)
+  - {dias: "seg-sex", inicio: "20:00", fim: "22:00", atividade: academia}       # horário aproximado
+  - {dias: "seg-sex", inicio: "22:00", fim: "24:00", atividade: jantar_dormir}
+  - {dias: "seg-dom", inicio: "00:00", fim: "05:00", atividade: dormir}
