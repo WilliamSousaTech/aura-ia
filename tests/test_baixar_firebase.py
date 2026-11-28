@@ -487,3 +487,10 @@ def test_baixar_servidor_que_ignora_o_startat_nao_gera_laco_infinito():
     leituras, _ = bf.baixar_leituras("h", "t", None, http, pagina=2)
     assert http.chamadas == 2
     assert {l.ts for l in leituras} == {TS0, TS0 + 60}   # repetidas, mas mesclar() tira a duplicata depois
+
+
+def test_csv_e_gravado_em_ordem_de_tempo(tmp_path):
+    caminho = tmp_path / "l.csv"
+    bf.escrever_csv(str(caminho), [Leitura(TS0 + 120, 1.0, 1.0, 1), Leitura(TS0, 1.0, 1.0, 1), Leitura(TS0 + 60, 1.0, 1.0, 1)])
+    tss = [int(linha.split(",")[0]) for linha in caminho.read_text(encoding="utf-8").splitlines()[1:]]
+    assert tss == [TS0, TS0 + 60, TS0 + 120]
