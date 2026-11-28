@@ -182,3 +182,37 @@ def _situacao(estado, cfg: dict) -> Situacao:
         regras.categorizar(umid, cfg["umidade_pct"]["limites"], regras.UMID_NOMES) if umid is not None else None,
         es.categoria_luz(ldr, cfg) if ldr is not None else None,
     )
+
+
+def _bloqueio(s: Situacao) -> Optional[str]:
+    """Texto de recusa quando não há leitura utilizável; None se pode responder com números."""
+    if s.estado == "sem_leitura":
+        return "Ainda não chegou nenhuma leitura do ESP32. Confira se ele está ligado e com Wi-Fi."
+    if s.estado == "muito_velha":
+        return (f"A última leitura é de há {_duracao_s(s.idade_s)}, então não dá para dizer como está agora. "
+                "Confira se o ESP32 está ligado e com Wi-Fi.")
+    return None
+
+
+def _nota_idade(s: Situacao) -> str:
+    if s.idade_s is not None and s.idade_s > LEITURA_VELHA_S:
+        return f"Atenção: esta leitura tem {_duracao_s(s.idade_s)}."
+    return ""
+
+
+def _faltas(s: Situacao) -> str:
+    nomes = [n for n, v in (("temperatura", s.temp), ("umidade", s.umid), ("luz", s.ldr)) if v is None]
+    return ("O sensor não mandou: " + _juntar(nomes) + ".") if nomes else ""
+
+
+def _acoes(temp_cat: Optional[str], umid_cat: Optional[str], luz_cat: Optional[str]) -> List[str]:
+    """Ações de regras.acoes_recomendadas + 'beber água' com calor (categoria ausente = neutra)."""
+    brutas = regras.acoes_recomendadas(temp_cat or "amena", umid_cat or "confortavel", luz_cat or "media")
+    acoes: List[str] = []
+    for item in brutas:
+        for parte in item.split(" e "):    # "ligar o ventilador e beber água" vira dois itens: a lista fica com um só "e"
+            if parte not in acoes:
+                acoes.append(parte)
+    if temp_cat in _QUENTES and "beber água" not in acoes:
+        acoes.append("beber água")
+    return acoes
