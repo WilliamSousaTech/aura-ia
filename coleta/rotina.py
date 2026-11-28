@@ -207,3 +207,39 @@ def _na_rotina(rotina: Rotina, dia: int, minuto: int) -> Optional[str]:
         if b.dia == dia and b.inicio_min <= minuto < b.fim_min:
             return b.atividade
     return None
+
+
+def atividade_na_rotina(rotina: Rotina, dt: datetime) -> Optional[str]:
+    """Atividade que a rotina prevê para o instante (None = nada previsto)."""
+    d = _local(dt)
+    return _na_rotina(rotina, d.weekday(), d.hour * 60 + d.minute)
+
+
+def _inicios_reais(rotina: Rotina, primeiro_dia: date, n_dias: int) -> Iterator[Tuple[datetime, str]]:
+    """Inícios de bloco em ordem de tempo. Pula o 'início' que é só a continuação do mesmo bloco
+    (uma atividade que atravessa a meia-noite, ou dois blocos seguidos da mesma atividade)."""
+    for k in range(n_dias):
+        dia = primeiro_dia + timedelta(days=k)
+        wd = dia.weekday()
+        meia_noite = datetime(dia.year, dia.month, dia.day, tzinfo=FUSO_LOCAL)
+        for b in rotina.blocos:
+            if b.dia != wd:
+                continue
+            antes = _na_rotina(rotina, wd, b.inicio_min - 1) if b.inicio_min > 0 else _na_rotina(rotina, (wd - 1) % 7, MIN_DIA - 1)
+            if antes == b.atividade:
+                continue
+            yield meia_noite + timedelta(minutes=b.inicio_min), b.atividade
+
+
+def proxima_atividade(rotina: Rotina, dt: datetime, horizonte_dias: int = 7) -> Optional[Tuple[str, int]]:
+    """(atividade, minutos até começar) do próximo início de bloco, ou None. Minutos arredondados para cima."""
+    d = _local(dt)
+    for inicio, atividade in _inicios_reais(rotina, d.date(), horizonte_dias + 1):
+        if inicio > d:
+            return atividade, math.ceil((inicio - d).total_seconds() / 60)
+    return None
+
+
+def _bloco_comecou_entre(rotina: Rotina, depois_de: datetime, ate: datetime) -> bool:
+    n_dias = (ate.date() - depois_de.date()).days + 1
+    return any(depois_de < inicio <= ate for inicio, _ in _inicios_reais(rotina, depois_de.date(), n_dias))
