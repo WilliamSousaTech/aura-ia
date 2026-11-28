@@ -353,3 +353,14 @@ def baixar_atividades(host: str, token: str, http: Http = _http_urllib) -> Tuple
     if status != 200:
         raise ErroFirebase(f"leitura de /atividades falhou: HTTP {status} ({_motivo(dados)})")
     return parse_atividades(dados)
+
+
+# ======================================================================================
+# Linha de comando
+# ======================================================================================
+def _pedir(nome_env: str, rotulo: str, secreto: bool = False) -> str:
+    valor = os.environ.get(nome_env, "").strip()
+    if valor:
+        return valor
+    valor = getpass.getpass(rotulo + ": ") if secreto else input(rotulo + ": ")
+    return valor.strip()
