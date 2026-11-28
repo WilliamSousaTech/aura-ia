@@ -51,3 +51,9 @@ COLUNAS = ("ts_utc", "data_hora_local", "temp_c", "umid_pct", "ldr")
 _CAMPOS = ("ts", "temp_c", "umid_pct", "ldr")
 
 
+@dataclass(frozen=True)
+class Leitura:
+    ts: int          # segundos desde 1970, em UTC
+    temp_c: float
+    umid_pct: float
+    ldr: int         # 0..4095; mais luz = número maior (a inversão já é feita no firmware)
