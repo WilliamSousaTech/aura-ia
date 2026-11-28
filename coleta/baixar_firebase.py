@@ -123,3 +123,10 @@ def parse_leituras(dados) -> Tuple[List[Leitura], Dict[str, int]]:
         leituras.append(Leitura(ts, temp, umid, ldr))
     leituras.sort(key=lambda l: l.ts)
     return leituras, rejeitadas
+
+
+def mesclar(existentes: Iterable[Leitura], novas: Iterable[Leitura]) -> List[Leitura]:
+    """Junta as listas sem duplicar ts. Se o ts já existe, o valor já salvo é mantido (dado não é reescrito)."""
+    por_ts = {l.ts: l for l in novas}
+    por_ts.update({l.ts: l for l in existentes})
+    return [por_ts[ts] for ts in sorted(por_ts)]
