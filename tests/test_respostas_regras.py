@@ -212,3 +212,60 @@ def test_temperatura_nos_limites(temp, categoria):
 def test_temperatura_so_fala_de_temperatura():
     t = txt("Está calor?", temp=28.0, umid=70.0, ldr=100)
     assert "janela" not in t and "luz" not in t.lower() and "umidade" not in t
+
+
+def test_sensor_de_temperatura_falhou():
+    t = txt("Está calor?", temp=float("nan"))
+    assert t == "O sensor não mandou a temperatura na última leitura."
+
+
+# ======================================================================================
+# Umidade
+# ======================================================================================
+def test_umidade_seca():
+    assert txt("Qual a umidade?", umid=25.0) == "A umidade está em cerca de 25 %, o ar está seco. Vale beber água."
+
+
+def test_umidade_confortavel_sem_conselho():
+    assert txt("Qual a umidade?", umid=50.0) == "A umidade está em cerca de 50 %, está confortável."
+
+
+def test_umidade_alta():
+    assert txt("Qual a umidade?", umid=70.0) == "A umidade está em cerca de 70 %, o ar está úmido. Vale abrir uma janela."
+
+
+@pytest.mark.parametrize("umid,trecho", [(29.9, "seco"), (30.0, "confortável"), (59.9, "confortável"), (60.0, "úmido")])
+def test_umidade_nos_limites(umid, trecho):
+    assert trecho in txt("umidade", umid=umid)
+
+
+def test_umidade_nao_mistura_conselho_de_calor():
+    t = txt("Qual a umidade?", temp=33.0, umid=25.0)
+    assert t == "A umidade está em cerca de 25 %, o ar está seco. Vale beber água."
+
+
+def test_sensor_de_umidade_falhou():
+    assert txt("umidade", umid=None) == "O sensor não mandou a umidade na última leitura."
+
+
+# ======================================================================================
+# Luz
+# ======================================================================================
+def test_luz_baixa():
+    assert txt("Está escuro?", ldr=100) == "Está pouco iluminado. Vale acender uma luz."
+
+
+def test_luz_media():
+    assert txt("Está escuro?", ldr=2000) == "A luz está moderada."
+
+
+def test_luz_alta_com_calor_sugere_cortina():
+    assert txt("Está escuro?", ldr=3500, temp=28.0) == "Está bem iluminado. Vale fechar a cortina."
+
+
+def test_luz_alta_sem_calor_nao_sugere_cortina():
+    assert txt("Está escuro?", ldr=3500, temp=24.0) == "Está bem iluminado."
+
+
+def test_luz_alta_sem_temperatura_nao_sugere_cortina():
+    assert txt("Está escuro?", ldr=3500, temp=None) == "Está bem iluminado."
