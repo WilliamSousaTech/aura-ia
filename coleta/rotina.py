@@ -103,3 +103,67 @@ def parse_hora(valor, permitir_24: bool = False) -> int:
     if mi > 59 or h > 24 or (h == 24 and not (permitir_24 and mi == 0)):
         raise ValueError(f"horário fora do intervalo: {valor!r}")
     return h * 60 + mi
+
+
+def _fmt(minutos: int) -> str:
+    return f"{minutos // 60:02d}:{minutos % 60:02d}"
+
+
+def _blocos_do_item(item) -> List[Bloco]:
+    if not isinstance(item, dict):
+        raise ValueError("cada bloco deve ter dias, inicio, fim e atividade")
+    for campo in ("dias", "inicio", "fim", "atividade"):
+        if campo not in item:
+            raise ValueError(f"falta o campo '{campo}'")
+    atividade = item["atividade"]
+    if not isinstance(atividade, str) or not _SLUG.match(atividade):
+        raise ValueError(f"atividade {atividade!r} inválida: use minúsculas, números e _ (ex.: se_arrumar)")
+    dias = parse_dias(item["dias"])
+    ini = parse_hora(item["inicio"])
+    fim = parse_hora(item["fim"], permitir_24=True)
+    if fim == ini:
+        raise ValueError(f"início e fim iguais ({_fmt(ini)})")
+    if fim == 0:          # "22:00" até "00:00" = até a meia-noite
+        fim = MIN_DIA
+    blocos: List[Bloco] = []
+    for d in dias:
+        if fim > ini:
+            blocos.append(Bloco(d, ini, fim, atividade))
+        else:             # atravessa a meia-noite: parte no dia e parte no dia seguinte
+            blocos.append(Bloco(d, ini, MIN_DIA, atividade))
+            blocos.append(Bloco((d + 1) % 7, 0, fim, atividade))
+    return blocos
+
+
+def _checar_sobreposicao(blocos: Sequence[Bloco]) -> None:
+    por_dia: Dict[int, List[Bloco]] = {}
+    for b in blocos:
+        por_dia.setdefault(b.dia, []).append(b)
+    for dia, lista in por_dia.items():
+        lista = sorted(lista, key=lambda b: b.inicio_min)
+        for a, b in zip(lista, lista[1:]):
+            if b.inicio_min < a.fim_min:
+                raise ValueError(
+                    f"blocos se sobrepõem na {DIAS[dia]}: {a.atividade} ({_fmt(a.inicio_min)}-{_fmt(a.fim_min)}) "
+                    f"e {b.atividade} ({_fmt(b.inicio_min)}-{_fmt(b.fim_min)})")
+
+
+def carregar_rotina(dados) -> Rotina:
+    """Valida o conteúdo do rotina.yaml (já lido como dicionário) e devolve a Rotina."""
+    if not isinstance(dados, dict):
+        raise ValueError("rotina: o arquivo deve ter 'blocos' (e, opcionalmente, 'aviso_validade_h')")
+    validade = dados.get("aviso_validade_h", 4)
+    if isinstance(validade, bool) or not isinstance(validade, (int, float)) or not (0 < validade <= 48):
+        raise ValueError(f"aviso_validade_h inválido: {validade!r} (use um número de horas entre 0 e 48)")
+    brutos = dados.get("blocos", [])
+    if not isinstance(brutos, list):
+        raise ValueError("'blocos' deve ser uma lista")
+    blocos: List[Bloco] = []
+    for n, item in enumerate(brutos, start=1):
+        try:
+            blocos.extend(_blocos_do_item(item))
+        except ValueError as e:
+            raise ValueError(f"bloco {n}: {e}") from None
+    _checar_sobreposicao(blocos)
+    blocos.sort(key=lambda b: (b.dia, b.inicio_min))
+    return Rotina(tuple(blocos), float(validade))
