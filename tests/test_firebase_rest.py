@@ -449,3 +449,110 @@ def test_registrar_mensagem_de_erro_corta_nome_enorme():
     with pytest.raises(ValueError) as e:
         cliente(Roteiro()).registrar_atividade("x" * 5000, VALIDAS)
     assert len(str(e.value)) < 120
+
+
+def test_registrar_recusa_relogio_do_servidor_errado():
+    http = Roteiro()
+    with pytest.raises(ErroFirebase, match="relógio do servidor"):
+        cliente(http, Relogio(0.0)).registrar_atividade("estudo", VALIDAS)
+    assert http.chamadas == []
+
+
+@pytest.mark.parametrize("eco", ["null", "{}", '{"atividade":"outra"}', '"academia"', "[1]"])
+def test_registrar_exige_confirmacao_do_banco(eco):
+    http = Roteiro(login_ok(), (200, eco))
+    with pytest.raises(ErroFirebase, match="não confirmou"):
+        cliente(http).registrar_atividade("academia", VALIDAS)
+
+
+def test_registrar_com_permissao_negada():
+    http = Roteiro(login_ok(), (401, '{"error":"Permission denied"}'), login_ok(), (401, '{"error":"Permission denied"}'))
+    with pytest.raises(ErroFirebase, match=r"gravação falhou: HTTP 401 \(Permission denied\)"):
+        cliente(http).registrar_atividade("academia", VALIDAS)
+
+
+# ======================================================================================
+# Segredos nunca aparecem nos erros
+# ======================================================================================
+@pytest.mark.parametrize("roteiro", [
+    [(400, '{"error":{"message":"INVALID_PASSWORD"}}')],
+    [login_ok(), (401, '{"error":"Permission denied"}'), login_ok(), (401, '{"error":"Permission denied"}')],
+    [login_ok(), (500, "boom")],
+    [login_ok(), (200, "não é json")],
+    [login_ok(), (200, "[1]")],
+    [(200, "{}")],                                    # login sem idToken
+    [login_ok(), ErroFirebase("sem conexão com o Firebase (confira a internet)")],
+])
+def test_nenhum_erro_mostra_segredo(roteiro):
+    http = Roteiro(*roteiro)
+    with pytest.raises(ErroFirebase) as e:
+        cliente(http).ultima_leitura()
+    texto = str(e.value) + repr(e.value)
+    for segredo in (*SEGREDOS, EMAIL):
+        assert segredo not in texto
+
+
+# ======================================================================================
+# Com um banco que tem estado (fecha o ciclo gravar -> ler)
+# ======================================================================================
+def test_ciclo_gravar_e_ler_aviso():
+    banco = FakeBanco()
+    rel = Relogio()
+    c = cliente(banco, rel)
+    assert c.avisos_recentes(T0 - 3600) == []
+    c.registrar_atividade("estudo", VALIDAS)
+    rel.t += 60
+    c.registrar_atividade("academia", VALIDAS)
+    assert c.avisos_recentes(T0 - 3600) == [(T0, "estudo"), (T0 + 60, "academia")]
+    assert c.avisos_recentes(T0 + 30) == [(T0 + 60, "academia")]
+    assert banco.logins == 1
+
+
+def test_dois_avisos_no_mesmo_segundo_ficam_com_o_ultimo():
+    banco = FakeBanco()
+    c = cliente(banco)
+    c.registrar_atividade("estudo", VALIDAS)
+    c.registrar_atividade("academia", VALIDAS)
+    assert c.avisos_recentes(T0) == [(T0, "academia")]
+
+
+def test_limite_de_avisos_devolve_os_mais_novos():
+    banco = FakeBanco()
+    for i in range(fr.MAX_AVISOS + 10):
+        banco.atividades[str(T0 + i)] = {"atividade": "estudo"}
+    avisos = cliente(banco).avisos_recentes(T0)
+    assert len(avisos) == fr.MAX_AVISOS and avisos[-1][0] == T0 + fr.MAX_AVISOS + 9
+
+
+def test_ultima_leitura_com_banco_de_verdade_falso():
+    banco = FakeBanco()
+    for i in range(20):
+        banco.leituras[str(T0 + 60 * i)] = leitura_json(T0 + 60 * i, temp=20.0 + i)
+    leitura = cliente(banco).ultima_leitura()
+    assert leitura.ts == T0 + 60 * 19 and leitura.temp_c == 39.0
+
+
+def test_do_firebase_ate_o_estado_do_servidor():
+    """O caminho que o app.py vai seguir: avisos e leitura do banco entram direto no montar_estado."""
+    rotina = ro.carregar_rotina({"blocos": [{"dias": "seg-sex", "inicio": "14:00", "fim": "18:00", "atividade": "faculdade"}]})
+    agora = datetime(2026, 11, 23, 15, 30, tzinfo=ro.FUSO_LOCAL)
+    t = int(agora.timestamp())
+    banco = FakeBanco()
+    banco.leituras[str(t - 20)] = leitura_json(t - 20, temp=27.44)
+    rel = Relogio(float(t - 600))
+    c = cliente(banco, rel)
+    c.registrar_atividade("estudo", es.atividades_validas(rotina))
+    rel.t = float(t)
+    corte = t - int(rotina.aviso_validade_h * 3600)
+    e = es.montar_estado(c.ultima_leitura(), rotina, c.avisos_recentes(corte, es.atividades_validas(rotina)), agora,
+                         {"temperatura_c": {"limites": [26, 31]}, "umidade_pct": {"limites": [30, 60]}, "luz": {"limites": [1200, 2800]}})
+    assert e["leitura"]["temp_c"] == 27.4 and e["leitura"]["ha_segundos"] == 20
+    assert e["contexto"]["atividade"] == "estudo" and e["contexto"]["origem"] == "aviso"
+    json.dumps(e, allow_nan=False)
+
+
+# ======================================================================================
+# Reforços (mutação automática): fronteiras de número e de tamanho
+# ======================================================================================
+def _logins(http):
+    return sum("identitytoolkit" in url for _, url, _ in http.chamadas)
