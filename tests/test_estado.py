@@ -286,3 +286,112 @@ def test_bloco_que_atravessa_a_meia_noite_aparece_nos_dois_dias():
     r = montar(bloco("seg", "22:00", "05:00", "dormir"))
     assert es.linha_do_dia(r, em(0, 12)) == [{"inicio": "22:00", "fim": "24:00", "atividade": "dormir"}]
     assert es.linha_do_dia(r, em(1, 12)) == [{"inicio": "00:00", "fim": "05:00", "atividade": "dormir"}]
+
+
+def test_junta_blocos_colados_da_mesma_atividade():
+    r = montar(bloco("seg", "08:00", "10:00", "trabalho"), bloco("seg", "10:00", "11:00", "trabalho"))
+    assert es.linha_do_dia(r, em(0, 9)) == [{"inicio": "08:00", "fim": "11:00", "atividade": "trabalho"}]
+
+
+def test_nao_junta_atividades_diferentes_nem_blocos_separados():
+    r = montar(
+        bloco("seg", "08:00", "10:00", "trabalho"),
+        bloco("seg", "10:00", "11:00", "estudo"),         # colado, mas outra atividade
+        bloco("seg", "12:00", "13:00", "estudo"),         # mesma atividade, mas com intervalo
+    )
+    assert es.linha_do_dia(r, em(0, 9)) == [
+        {"inicio": "08:00", "fim": "10:00", "atividade": "trabalho"},
+        {"inicio": "10:00", "fim": "11:00", "atividade": "estudo"},
+        {"inicio": "12:00", "fim": "13:00", "atividade": "estudo"},
+    ]
+
+
+def test_ordena_mesmo_com_rotina_montada_fora_de_ordem():
+    """carregar_rotina já ordena, mas linha_do_dia não pode depender disso (Rotina é um dataclass livre)."""
+    r = ro.Rotina(blocos=(
+        ro.Bloco(0, 20 * 60, 22 * 60, "academia"),
+        ro.Bloco(0, 10 * 60, 11 * 60, "trabalho"),     # colado no seguinte, mas listado depois
+        ro.Bloco(0, 8 * 60, 10 * 60, "trabalho"),
+    ))
+    assert es.linha_do_dia(r, em(0, 9)) == [
+        {"inicio": "08:00", "fim": "11:00", "atividade": "trabalho"},
+        {"inicio": "20:00", "fim": "22:00", "atividade": "academia"},
+    ]
+
+
+def test_junta_tres_blocos_em_cadeia():
+    r = montar(bloco("seg", "08:00", "09:00", "estudo"), bloco("seg", "09:00", "10:00", "estudo"),
+               bloco("seg", "10:00", "11:00", "estudo"))
+    assert es.linha_do_dia(r, em(0, 9)) == [{"inicio": "08:00", "fim": "11:00", "atividade": "estudo"}]
+
+
+def test_a_rotina_nao_e_alterada_pela_linha_do_dia():
+    r = montar(bloco("seg", "08:00", "10:00", "trabalho"), bloco("seg", "10:00", "11:00", "trabalho"))
+    antes = r.blocos
+    es.linha_do_dia(r, em(0, 9))
+    assert r.blocos == antes and len(r.blocos) == 2
+
+
+@pytest.mark.parametrize("dia", range(7))
+def test_rotina_real_gera_linha_valida_em_todos_os_dias(dia):
+    """Vale mesmo depois que você editar o rotina.yaml: formato, ordem e ausência de sobreposição."""
+    r = ro.ler_rotina(str(RAIZ / "rotina.yaml"))
+    agora = em(dia, 12)
+    e = es.montar_estado(None, r, [], agora, CFG)
+    faixas = e["linha_do_dia"]
+    fim_anterior = 0
+    for f in faixas:
+        assert re.fullmatch(r"\d\d:\d\d", f["inicio"]) and re.fullmatch(r"\d\d:\d\d", f["fim"])
+        ini, fim = ro.parse_hora(f["inicio"]), ro.parse_hora(f["fim"], permitir_24=True)
+        assert 0 <= ini < fim <= 1440
+        assert ini >= fim_anterior
+        fim_anterior = fim
+        assert f["atividade"] in es.atividades_validas(r)
+    json.dumps(e, allow_nan=False)
+
+
+# ======================================================================================
+# Avisos
+# ======================================================================================
+def test_aviso_recente_vence_a_rotina():
+    agora = em(0, 15, 30)
+    avisos = [(int(em(0, 15, 20).timestamp()), "estudo")]
+    c = estado(agora=agora, avisos=avisos)["contexto"]
+    assert c["atividade"] == "estudo" and c["origem"] == "aviso"
+
+
+def test_aviso_no_futuro_e_ignorado():
+    agora = em(0, 15, 30)
+    avisos = [(int(agora.timestamp()) + 600, "estudo")]
+    c = estado(agora=agora, avisos=avisos)["contexto"]
+    assert c["atividade"] == "faculdade" and c["origem"] == "rotina"
+
+
+def test_aviso_antigo_expira():
+    agora = em(0, 15, 30)
+    avisos = [(int(em(0, 10, 0).timestamp()), "estudo")]        # 5 h30 atrás, validade padrão 4 h
+    c = estado(agora=agora, avisos=avisos)["contexto"]
+    assert c["origem"] == "rotina"
+
+
+def test_avisos_aceita_gerador():
+    agora = em(0, 15, 30)
+    c = estado(agora=agora, avisos=((int(em(0, 15, 20).timestamp()), "estudo") for _ in range(1)))["contexto"]
+    assert c["atividade"] == "estudo"
+
+
+# ======================================================================================
+# Atividades válidas
+# ======================================================================================
+def test_atividades_validas_juntam_padrao_e_rotina():
+    r = montar(bloco("seg", "13:00", "14:00", "se_arrumar"), bloco("seg", "14:00", "18:00", "faculdade"),
+               bloco("ter", "13:00", "14:00", "se_arrumar"))
+    v = es.atividades_validas(r)
+    assert v[: len(es.ATIVIDADES_PADRAO)] == es.ATIVIDADES_PADRAO
+    assert v[-1] == "se_arrumar" and v.count("se_arrumar") == 1 and v.count("faculdade") == 1
+    assert len(v) == len(es.ATIVIDADES_PADRAO) + 1
+
+
+def test_atividades_validas_sem_blocos_extras():
+    r = montar(bloco("seg", "14:00", "18:00", "faculdade"))
+    assert es.atividades_validas(r) == es.ATIVIDADES_PADRAO
