@@ -126,3 +126,44 @@ def senha_do_cabecalho(cabecalho) -> Optional[str]:
         return None
     _usuario, dois_pontos, senha = texto.partition(":")
     return senha if dois_pontos else None
+
+
+def senha_confere(enviada: Optional[str], esperada: str) -> bool:
+    """Comparação em tempo constante (compara os hashes, que têm sempre o mesmo tamanho)."""
+    if enviada is None:
+        return False
+    return hmac.compare_digest(hashlib.sha256(enviada.encode("utf-8")).digest(),
+                               hashlib.sha256(esperada.encode("utf-8")).digest())
+
+
+# ======================================================================================
+# Configuração
+# ======================================================================================
+def _numero_finito(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def carregar_config(caminho: Path = CAMINHO_CONFIG) -> dict:
+    """Lê e confere config.yaml. Limite errado mudaria as categorias sem avisar, então é recusado aqui."""
+    with open(caminho, encoding="utf-8") as f:
+        try:
+            dados = yaml.safe_load(f)
+        except yaml.YAMLError as e:
+            raise ValueError(f"{caminho.name}: YAML inválido ({e})") from None
+    if not isinstance(dados, dict):
+        raise ValueError(f"{caminho.name}: esperado um dicionário no topo")
+    for secao in ("temperatura_c", "umidade_pct", "luz"):
+        limites = dados.get(secao, {}).get("limites") if isinstance(dados.get(secao), dict) else None
+        if not (isinstance(limites, list) and len(limites) == 2 and all(_numero_finito(v) for v in limites)
+                and limites[0] < limites[1]):
+            raise ValueError(f"{caminho.name}: {secao}.limites precisa ter dois números em ordem crescente")
+    if not isinstance(dados["luz"].get("invertido", False), bool):
+        raise ValueError(f"{caminho.name}: luz.invertido precisa ser true ou false")
+    return dados
+
+
+# ======================================================================================
+# Respostas
+# ======================================================================================
+def _resposta_json(corpo: Any, status: int = 200, headers: Optional[Mapping[str, str]] = None) -> JSONResponse:
+    return JSONResponse(corpo, status_code=status, headers={**CABECALHOS, **(headers or {})})
