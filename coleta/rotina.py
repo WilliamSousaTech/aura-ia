@@ -167,3 +167,43 @@ def carregar_rotina(dados) -> Rotina:
     _checar_sobreposicao(blocos)
     blocos.sort(key=lambda b: (b.dia, b.inicio_min))
     return Rotina(tuple(blocos), float(validade))
+
+
+def ler_rotina(caminho: str = CAMINHO_PADRAO) -> Rotina:
+    with open(caminho, encoding="utf-8") as f:
+        try:
+            dados = yaml.safe_load(f)
+        except yaml.YAMLError as e:
+            raise ValueError(f"{caminho}: YAML inválido ({e})") from None
+    try:
+        return carregar_rotina(dados)
+    except ValueError as e:
+        raise ValueError(f"{caminho}: {e}") from None
+
+
+# ======================================================================================
+# Consultas
+# ======================================================================================
+def _local(dt: datetime) -> datetime:
+    """Sem fuso = já é hora local; com fuso = converte para UTC-3."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=FUSO_LOCAL)
+    return dt.astimezone(FUSO_LOCAL)
+
+
+def periodo_do_dia(dt: datetime) -> str:
+    h = _local(dt).hour
+    if h < 5:
+        return "madrugada"
+    if h < 12:
+        return "manha"
+    if h < 18:
+        return "tarde"
+    return "noite"
+
+
+def _na_rotina(rotina: Rotina, dia: int, minuto: int) -> Optional[str]:
+    for b in rotina.blocos:
+        if b.dia == dia and b.inicio_min <= minuto < b.fim_min:
+            return b.atividade
+    return None
