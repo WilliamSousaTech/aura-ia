@@ -268,3 +268,10 @@ def _http_urllib(metodo: str, url: str, corpo: Optional[bytes] = None,
     except (urllib.error.URLError, TimeoutError, OSError):
         # 'from None': o erro original pode carregar a URL (que contém o token) no traceback.
         raise ErroFirebase("sem conexão com o Firebase (confira a internet)") from None
+
+
+def _json_ou_nada(texto: str):
+    try:
+        return json.loads(texto)
+    except (TypeError, ValueError):
+        return None
