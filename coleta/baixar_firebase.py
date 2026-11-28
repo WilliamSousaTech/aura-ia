@@ -343,3 +343,13 @@ def baixar_leituras(host: str, token: str, apos_ts: Optional[int] = None, http: 
             break
         inicio = proximo
     return todas, rejeitadas
+
+
+def baixar_atividades(host: str, token: str, http: Http = _http_urllib) -> Tuple[List[Aviso], int]:
+    """Baixa todos os relatos de /atividades (são poucos: um por vez que a pessoa conta o que está fazendo)."""
+    url = f"https://{_normalizar_host(host)}/atividades.json?" + urllib.parse.urlencode({"auth": token}, quote_via=urllib.parse.quote)
+    status, texto = http("GET", url, None, None)
+    dados = _json_ou_nada(texto)
+    if status != 200:
+        raise ErroFirebase(f"leitura de /atividades falhou: HTTP {status} ({_motivo(dados)})")
+    return parse_atividades(dados)
