@@ -59,3 +59,44 @@ class Roteiro:
 
     def consulta(self, i):
         return urllib.parse.parse_qs(urllib.parse.urlparse(self.chamadas[i][1]).query)
+
+
+def cliente(http, relogio=None, **kw):
+    return ClienteFirebase(API_KEY, EMAIL, SENHA, HOST, http=http, relogio=relogio or Relogio(), **kw)
+
+
+def leitura_json(ts, temp=27.0, umid=50.0, ldr=100):
+    return {"ts": ts, "temp_c": temp, "umid_pct": umid, "ldr": ldr}
+
+
+def banco_leituras(*tss):
+    return json.dumps({str(t): leitura_json(t) for t in tss})
+
+
+class FakeBanco:
+    """Banco falso COM estado: entende login, PUT, orderBy=$key, startAt e limitToLast como o RTDB."""
+
+    def __init__(self):
+        self.leituras, self.atividades = {}, {}
+        self.logins = 0
+
+    def __call__(self, metodo, url, corpo=None, cabecalhos=None):
+        p = urllib.parse.urlparse(url)
+        if "identitytoolkit" in p.netloc:
+            self.logins += 1
+            return login_ok()
+        q = urllib.parse.parse_qs(p.query)
+        assert q["auth"] == [TOKEN]
+        pasta = p.path.removesuffix(".json").strip("/").split("/")
+        if metodo == "PUT":
+            assert pasta[0] == "atividades" and len(pasta) == 2
+            self.atividades[pasta[1]] = json.loads(corpo)
+            return 200, corpo.decode()
+        base = {"leituras": self.leituras, "atividades": self.atividades}[pasta[0]]
+        chaves = sorted(base)
+        if "startAt" in q:
+            inicio = json.loads(q["startAt"][0])
+            chaves = [k for k in chaves if k >= inicio]
+        if "limitToLast" in q:
+            chaves = chaves[-int(q["limitToLast"][0]):]
+        return 200, json.dumps({k: base[k] for k in chaves} or None)
