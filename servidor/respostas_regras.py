@@ -140,3 +140,45 @@ def _duracao_min(minutos: int) -> str:
     if m or not h:
         partes.append(_plural(m, "minuto", "minutos"))
     return " e ".join(partes)
+
+
+def _duracao_s(segundos: int) -> str:
+    return _plural(int(segundos), "segundo", "segundos") if segundos < 60 else _duracao_min(int(segundos) // 60)
+
+
+def nome_atividade(slug) -> str:
+    if not isinstance(slug, str) or not slug:
+        return NOMES_ATIVIDADE["livre"]
+    return NOMES_ATIVIDADE.get(slug, slug.replace("_", " "))
+
+
+# ======================================================================================
+# Situação do sensor
+# ======================================================================================
+@dataclass(frozen=True)
+class Situacao:
+    estado: str                       # "ok" | "sem_leitura" | "muito_velha"
+    idade_s: Optional[int] = None
+    temp: Optional[float] = None
+    umid: Optional[float] = None
+    ldr: Optional[float] = None
+    temp_cat: Optional[str] = None
+    umid_cat: Optional[str] = None
+    luz_cat: Optional[str] = None
+
+
+def _situacao(estado, cfg: dict) -> Situacao:
+    leitura = estado.get("leitura") if isinstance(estado, dict) else None
+    if not isinstance(leitura, dict):
+        return Situacao("sem_leitura")
+    idade = es._numero(leitura.get("ha_segundos"))
+    idade_s = None if idade is None else int(idade)    # só é comparada com limites e mostrada acima deles
+    if idade_s is not None and idade_s > LEITURA_MUITO_VELHA_S:
+        return Situacao("muito_velha", idade_s)
+    temp, umid, ldr = (es._numero(leitura.get(c)) for c in ("temp_c", "umid_pct", "ldr"))
+    return Situacao(
+        "ok", idade_s, temp, umid, ldr,
+        regras.categorizar(temp, cfg["temperatura_c"]["limites"], regras.TEMP_NOMES) if temp is not None else None,
+        regras.categorizar(umid, cfg["umidade_pct"]["limites"], regras.UMID_NOMES) if umid is not None else None,
+        es.categoria_luz(ldr, cfg) if ldr is not None else None,
+    )
