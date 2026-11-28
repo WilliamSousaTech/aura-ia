@@ -61,3 +61,15 @@ class Leitura:
 
 class ErroFirebase(Exception):
     """Falha de rede, login ou leitura. A mensagem nunca inclui token, senha ou URL."""
+
+
+# ======================================================================================
+# Parte 1: lógica de dados (pura)
+# ======================================================================================
+def _numero(valor) -> Optional[float]:
+    """Número finito de verdade (bool e texto não contam). None se não for."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return None
+    if not math.isfinite(valor):
+        return None
+    return float(valor)
