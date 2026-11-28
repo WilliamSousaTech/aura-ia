@@ -1,0 +1,32 @@
+"""Coletor de dataset: lê o ESP32 pela porta serial e grava um CSV.
+
+Fluxo: você aperta o botão do ESP32 -> o PC mostra a leitura -> você digita a pergunta e a resposta
+(Enter aceita a sugestão automática; "x" descarta) -> a linha vai para o CSV -> o OLED mostra "Salvo #N".
+
+Uso (na pasta raiz do projeto):
+    python -m coleta.coletor --listar
+    python -m coleta.coletor --porta COM3
+Feche o Monitor Serial da Arduino IDE antes: só um programa pode usar a porta.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import random
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+import yaml
+
+from coleta.protocolo import Leitura, ProtocoloInvalido, parse_linha
+from coleta.regras import categorias, sugerir_resposta
+
+PERGUNTA_PADRAO = "Como está o ambiente?"
+CSV_COLUNAS = [
+    "id", "timestamp", "temp_c", "umid_pct", "ldr_raw", "pot_raw", "nivel", "ir_obstaculo",
+    "temp_cat", "umid_cat", "luz_cat", "pergunta", "resposta", "fonte_resposta",
+]
+
+
