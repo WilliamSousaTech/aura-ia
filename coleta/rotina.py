@@ -1,0 +1,38 @@
+"""Rotina semanal e atividade atual: lógica pura, sem rede, sem relógio escondido.
+
+Toda função recebe o instante (`dt`) como parâmetro; quem chama decide se é `datetime.now(FUSO_LOCAL)`
+ou um instante qualquer. Por isso tudo aqui é testável sem esperar o relógio.
+
+A rotina fica em `rotina.yaml` (blocos por dia da semana). Os avisos que o usuário dá na página
+("estou na academia") entram como lista de (ts_utc, atividade). Regras da atividade atual:
+  1. Vale o último aviso, se (a) não tem mais que `aviso_validade_h` horas e (b) nenhum bloco da rotina
+     COMEÇOU depois dele. Ex.: aviso "estudo" às 11h30 deixa de valer às 13h, quando começa "se_arrumar".
+  2. Senão vale o bloco da rotina que cobre o horário.
+  3. Senão é "livre".
+Fim de bloco não cancela aviso, só início de bloco.
+
+Horários no YAML SEMPRE entre aspas ("13:30"): sem aspas o YAML lê 13:30 como o número 810.
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+
+import yaml
+
+# Fortaleza não tem horário de verão: deslocamento fixo (mesmo valor de baixar_firebase.FUSO_LOCAL).
+FUSO_LOCAL = timezone(timedelta(hours=-3), "UTC-3")
+DIAS = ("seg", "ter", "qua", "qui", "sex", "sab", "dom")   # índice = datetime.weekday()
+MIN_DIA = 24 * 60
+ATIVIDADE_LIVRE = "livre"
+ORIGEM_AVISO, ORIGEM_ROTINA, ORIGEM_LIVRE = "aviso", "rotina", "livre"
+CAMINHO_PADRAO = "rotina.yaml"
+
+_ALIAS_DIAS = {"sáb": "sab"}
+_SLUG = re.compile(r"^[a-z0-9_]+$")
+_HORA = re.compile(r"^(\d{1,2}):(\d{2})$")
+
+
