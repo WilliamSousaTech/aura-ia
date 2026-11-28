@@ -216,3 +216,28 @@ def _acoes(temp_cat: Optional[str], umid_cat: Optional[str], luz_cat: Optional[s
     if temp_cat in _QUENTES and "beber água" not in acoes:
         acoes.append("beber água")
     return acoes
+
+
+def _vale(acoes: List[str]) -> str:
+    return ("Vale " + _juntar(acoes) + ".") if acoes else ""
+
+
+def _juntar_frases(*frases: str) -> str:
+    return " ".join(f for f in frases if f)
+
+
+# ======================================================================================
+# Respostas por intenção
+# ======================================================================================
+def _r_temperatura(s: Situacao) -> str:
+    if s.temp is None:
+        return "O sensor não mandou a temperatura na última leitura."
+    base = f"A temperatura está em cerca de {_dec(s.temp)} °C, {_TEMP_DESC[s.temp_cat]}."
+    return _juntar_frases(base, _vale(_acoes(s.temp_cat, None, None)), _nota_idade(s))
+
+
+def _r_umidade(s: Situacao) -> str:
+    if s.umid is None:
+        return "O sensor não mandou a umidade na última leitura."
+    base = f"A umidade está em cerca de {_dec(s.umid)} %, {_UMID_DESC[s.umid_cat]}."
+    return _juntar_frases(base, _vale(_acoes(None, s.umid_cat, None)), _nota_idade(s))
