@@ -36,3 +36,9 @@ _SLUG = re.compile(r"^[a-z0-9_]+$")
 _HORA = re.compile(r"^(\d{1,2}):(\d{2})$")
 
 
+@dataclass(frozen=True)
+class Bloco:
+    dia: int           # 0 = segunda ... 6 = domingo
+    inicio_min: int    # minutos desde 00:00 (inclusivo)
+    fim_min: int       # exclusivo; 1440 = meia-noite
+    atividade: str
