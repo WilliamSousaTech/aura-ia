@@ -53,3 +53,20 @@ def acoes_recomendadas(temp_cat: str, umid_cat: str, luz_cat: str) -> list[str]:
     if luz_cat == "alta" and temp_cat != "amena":
         acoes.append("fechar a cortina")
     return acoes
+
+
+def sugerir_resposta(temp_cat: str, umid_cat: str, luz_cat: str, nivel: int, rng: random.Random) -> str:
+    """Frase-modelo editável. O nível (1..5, escolhido por você no potenciômetro) define o tom."""
+    descricao = "Ambiente " + _juntar([_ADJ_TEMP[temp_cat], _ADJ_UMID[umid_cat], _ADJ_LUZ[luz_cat]])
+    lista = acoes_recomendadas(temp_cat, umid_cat, luz_cat)
+    acoes = _juntar(lista) if lista else ""
+    if nivel <= 2:
+        return rng.choice([f"{descricao}. Está tudo bem.", f"{descricao}. Sem problemas por aqui."])
+    if nivel == 3:
+        if acoes:
+            return rng.choice([f"{descricao}. Recomendo {acoes}.", f"{descricao}. Vale {acoes}."])
+        return f"{descricao}. Vale acompanhar."
+    if acoes:
+        return rng.choice([f"Atenção: {descricao.lower()}. Recomendo {acoes} agora.",
+                           f"Atenção: {descricao.lower()}. É hora de {acoes}."])
+    return f"Atenção: {descricao.lower()}. Fique de olho."
