@@ -556,3 +556,105 @@ def test_do_firebase_ate_o_estado_do_servidor():
 # ======================================================================================
 def _logins(http):
     return sum("identitytoolkit" in url for _, url, _ in http.chamadas)
+
+
+@pytest.mark.parametrize("passou_s,renova", [(2999, False), (3000, True), (3001, True)])
+def test_token_e_renovado_com_exatos_50_minutos(passou_s, renova):
+    rel = Relogio()
+    http = Roteiro(login_ok(), (200, "null"), *([login_ok()] if renova else []), (200, "null"))
+    c = cliente(http, rel)
+    c.ultima_leitura()
+    rel.t += passou_s
+    c.ultima_leitura()
+    assert _logins(http) == (2 if renova else 1)
+
+
+def test_ultima_leitura_pede_as_5_ultimas_por_padrao():
+    http = Roteiro(login_ok(), (200, "null"))
+    cliente(http).ultima_leitura()
+    assert http.consulta(1)["limitToLast"] == ["5"] and fr.ULTIMAS_N == 5
+
+
+@pytest.mark.parametrize("quantas", [1, 100])
+def test_quantas_aceita_os_extremos(quantas):
+    http = Roteiro(login_ok(), (200, "null"))
+    cliente(http).ultima_leitura(quantas)
+    assert http.consulta(1)["limitToLast"] == [str(quantas)]
+
+
+@pytest.mark.parametrize("quantas", [0, -1, 101, 1.5, True, "5", None])
+def test_quantas_fora_do_intervalo_e_recusado(quantas):
+    with pytest.raises(ValueError, match="quantas"):
+        cliente(Roteiro()).ultima_leitura(quantas)
+
+
+def test_avisos_pede_no_maximo_50_e_devolve_os_50_mais_novos():
+    banco = FakeBanco()
+    banco.atividades = {str(T0 + i): {"atividade": "estudo"} for i in range(60)}
+    avisos = cliente(banco).avisos_recentes(0)
+    assert fr.MAX_AVISOS == 50 and len(avisos) == 50
+    assert avisos[0][0] == T0 + 10 and avisos[-1][0] == T0 + 59
+
+
+def test_pedido_com_corpo_manda_content_type_e_pedido_sem_corpo_nao():
+    vistos = []
+
+    def http(metodo, url, corpo=None, cabecalhos=None):
+        if "identitytoolkit" in url:
+            return login_ok()
+        vistos.append((metodo, corpo, cabecalhos))
+        return (200, corpo.decode()) if metodo == "PUT" else (200, "null")
+
+    c = cliente(http)
+    c.avisos_recentes(0)
+    c.registrar_atividade("estudo", VALIDAS)
+    (m_get, corpo_get, cab_get), (m_put, corpo_put, cab_put) = vistos
+    assert (m_get, corpo_get, cab_get) == ("GET", None, None)
+    assert m_put == "PUT" and json.loads(corpo_put) == {"atividade": "estudo"}
+    assert cab_put == {"Content-Type": "application/json"}
+
+
+@pytest.mark.parametrize("nome,aceito", [("a", True), ("a" * 40, True), ("a" * 41, False), ("", False), ("a_b_9", True)])
+def test_tamanho_do_nome_da_atividade(nome, aceito):
+    banco = FakeBanco()
+    c = cliente(banco)
+    if aceito:
+        assert c.registrar_atividade(nome, [nome]) == T0
+        assert banco.atividades[str(T0)] == {"atividade": nome}
+    else:
+        with pytest.raises(ValueError):
+            c.registrar_atividade(nome, [nome])
+        assert banco.atividades == {}
+    http = Roteiro(login_ok(), (200, json.dumps({str(T0): {"atividade": nome}})))
+    assert cliente(http).avisos_recentes(0) == ([(T0, nome)] if aceito else [])
+
+
+def test_mensagem_de_atividade_desconhecida_e_curta():
+    with pytest.raises(ValueError) as e:
+        cliente(Roteiro()).registrar_atividade("x" * 100, VALIDAS)
+    assert "x" * 40 in str(e.value) and "x" * 41 not in str(e.value)
+
+
+def test_aviso_exatamente_em_desde_ts_conta_e_o_anterior_nao():
+    dados = {str(T0 - 1): {"atividade": "estudo"}, str(T0): {"atividade": "academia"}}
+    http = Roteiro(login_ok(), (200, json.dumps(dados)))      # servidor que ignorou o startAt: o cliente filtra
+    assert cliente(http).avisos_recentes(T0) == [(T0, "academia")]
+
+
+def test_aviso_exatamente_no_ts_minimo_conta_e_o_anterior_nao():
+    dados = {str(bf.TS_MINIMO - 1): {"atividade": "estudo"}, str(bf.TS_MINIMO): {"atividade": "academia"}}
+    http = Roteiro(login_ok(), (200, json.dumps(dados)))
+    assert cliente(http).avisos_recentes(0) == [(bf.TS_MINIMO, "academia")]
+
+
+def test_relogio_do_servidor_exatamente_no_ts_minimo_ainda_grava():
+    banco = FakeBanco()
+    assert cliente(banco, Relogio(float(bf.TS_MINIMO))).registrar_atividade("estudo", VALIDAS) == bf.TS_MINIMO
+    assert str(bf.TS_MINIMO) in banco.atividades
+
+
+def test_relogio_do_servidor_um_segundo_antes_do_ts_minimo_recusa():
+    banco = FakeBanco()
+    with pytest.raises(ErroFirebase, match="relógio"):
+        cliente(banco, Relogio(float(bf.TS_MINIMO - 1))).registrar_atividade("estudo", VALIDAS)
+    assert banco.atividades == {}
