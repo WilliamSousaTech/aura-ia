@@ -389,3 +389,101 @@ def test_baixar_atividades_pede_tudo_com_a_chave_codificada():
     metodo, url, _ = http.chamadas[0]
     assert metodo == "GET" and url == "https://meu-banco.firebaseio.com/atividades.json?auth=T%2FK%3F"
     assert avisos == [(TS0, "estudo")] and descartados == 0
+
+
+def test_baixar_atividades_erro_nao_vaza_o_token():
+    http = HttpFalso((401, {"error": "Permission denied"}))
+    with pytest.raises(ErroFirebase) as e:
+        bf.baixar_atividades("h.firebaseio.com", "TOKEN_SECRETO", http)
+    assert "Permission denied" in str(e.value) and "TOKEN_SECRETO" not in str(e.value)
+
+
+def test_principal_baixa_os_relatos_e_mescla_na_segunda_vez(tmp_path, monkeypatch, capsys):
+    _ambiente(monkeypatch)
+    saida, rel = str(tmp_path / "l.csv"), str(tmp_path / "a.csv")
+    http1 = HttpFalso((200, {"idToken": "T"}), (200, dados(TS0)), (200, dict([aviso(TS0 + 10, "estudo")])))
+    assert bf.principal(["--saida", saida, "--saida-atividades", rel], http1) == 0
+    assert "Relatos de atividade: 1 no total (1 novos)" in capsys.readouterr().out
+    http2 = HttpFalso((200, {"idToken": "T"}), (200, dados(TS0 + 60)),
+                      (200, dict([aviso(TS0 + 10, "estudo"), aviso(TS0 + 20, "academia"), ("lixo", {})])))
+    assert bf.principal(["--saida", saida, "--saida-atividades", rel], http2) == 0
+    texto = capsys.readouterr().out
+    assert "2 no total (1 novos, 1 descartados)" in texto
+    assert bf.ler_csv_atividades(rel) == [(TS0 + 10, "estudo"), (TS0 + 20, "academia")]
+
+
+def test_principal_falha_nos_relatos_nao_perde_as_leituras(tmp_path, monkeypatch, capsys):
+    _ambiente(monkeypatch)
+    saida, rel = str(tmp_path / "l.csv"), tmp_path / "a.csv"
+    http = HttpFalso((200, {"idToken": "T"}), (200, dados(TS0)), (401, {"error": "Permission denied"}))
+    assert bf.principal(["--saida", saida, "--saida-atividades", str(rel)], http) == 0
+    erro = capsys.readouterr().err
+    assert "AVISO" in erro and "Permission denied" in erro
+    assert len(bf.ler_csv(saida)) == 1 and not rel.exists()
+
+
+def test_principal_csv_de_atividades_estragado_aborta_sem_baixar(tmp_path, monkeypatch):
+    _ambiente(monkeypatch)
+    ruim = tmp_path / "a.csv"
+    ruim.write_text("a,b\n1,2\n", encoding="utf-8")
+    http = HttpFalso()
+    assert bf.principal(["--saida", str(tmp_path / "l.csv"), "--saida-atividades", str(ruim)], http) == 1
+    assert http.chamadas == [] and ruim.read_text(encoding="utf-8") == "a,b\n1,2\n"
+
+
+# ---------- camada urllib real (contra um servidor local, ainda sem internet) ----------
+@pytest.fixture
+def servidor_local():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.startswith("/ok"):
+                corpo, status = b'{"a": 1}', 200
+            else:
+                corpo, status = b'{"error": "Permission denied"}', 401
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+
+        def log_message(self, *args):   # sem ruído no terminal do pytest
+            pass
+
+    servidor = HTTPServer(("127.0.0.1", 0), Handler)
+    fio = threading.Thread(target=servidor.serve_forever, daemon=True)
+    fio.start()
+    yield f"http://127.0.0.1:{servidor.server_port}"
+    servidor.shutdown()
+    servidor.server_close()
+
+
+def test_urllib_devolve_status_e_corpo_em_200_e_em_401(servidor_local):
+    assert bf._http_urllib("GET", servidor_local + "/ok") == (200, '{"a": 1}')
+    status, texto = bf._http_urllib("GET", servidor_local + "/negado?auth=TOKEN_SECRETO")
+    assert status == 401 and "Permission denied" in texto
+
+
+def test_urllib_sem_conexao_vira_erro_sem_vazar_a_url():
+    with pytest.raises(ErroFirebase) as e:
+        bf._http_urllib("GET", "http://127.0.0.1:1/x?auth=TOKEN_SECRETO", timeout=2)
+    assert "TOKEN_SECRETO" not in str(e.value)
+    assert e.value.__cause__ is None and e.value.__suppress_context__
+
+
+# ---------- brechas encontradas por mutação ----------
+def test_baixar_servidor_que_ignora_o_startat_nao_gera_laco_infinito():
+    class SempreAMesmaPagina:
+        def __init__(self):
+            self.chamadas = 0
+
+        def __call__(self, metodo, url, corpo=None, cabecalhos=None):
+            self.chamadas += 1
+            assert self.chamadas < 10, "laço infinito: a trava de segurança não funcionou"
+            return 200, json.dumps(dados(TS0, TS0 + 60))   # cheia (pagina=2) e sempre igual
+
+    http = SempreAMesmaPagina()
+    leituras, _ = bf.baixar_leituras("h", "t", None, http, pagina=2)
+    assert http.chamadas == 2
+    assert {l.ts for l in leituras} == {TS0, TS0 + 60}   # repetidas, mas mesclar() tira a duplicata depois
