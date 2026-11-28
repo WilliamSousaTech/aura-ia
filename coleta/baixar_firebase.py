@@ -275,3 +275,14 @@ def _json_ou_nada(texto: str):
         return json.loads(texto)
     except (TypeError, ValueError):
         return None
+
+
+def _motivo(dados) -> str:
+    """Extrai o motivo do erro: Auth devolve {"error":{"message":..}} e o banco {"error":"Permission denied"}."""
+    if isinstance(dados, dict):
+        erro = dados.get("error")
+        if isinstance(erro, str):
+            return erro[:80]
+        if isinstance(erro, dict):
+            return str(erro.get("message", "?"))[:80]
+    return "?"
