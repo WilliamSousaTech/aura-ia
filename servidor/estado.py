@@ -92,3 +92,30 @@ def linha_do_dia(rotina: ro.Rotina, agora: datetime) -> List[dict]:
         else:
             faixas.append([b.inicio_min, b.fim_min, b.atividade])
     return [{"inicio": _hhmm(i), "fim": _hhmm(f), "atividade": a} for i, f, a in faixas]
+
+
+def atividades_validas(rotina: ro.Rotina) -> Tuple[str, ...]:
+    """Atividades que um aviso pode ter: os botões padrão mais as que aparecem na rotina."""
+    nomes = list(ATIVIDADES_PADRAO)
+    for b in rotina.blocos:
+        if b.atividade not in nomes:
+            nomes.append(b.atividade)
+    return tuple(nomes)
+
+
+def montar_estado(
+    leitura,
+    rotina: ro.Rotina,
+    avisos: Iterable[Tuple[int, str]],
+    agora: datetime,
+    cfg: dict,
+) -> dict:
+    """Corpo completo de GET /estado."""
+    _exigir_fuso(agora)
+    return {
+        "leitura": montar_leitura(leitura, agora, cfg),
+        "contexto": ro.contexto_rotina(rotina, avisos, agora),
+        "linha_do_dia": linha_do_dia(rotina, agora),
+        "atividades": list(ATIVIDADES_PADRAO),
+        "aviso": AVISO_MATURIDADE,
+    }
