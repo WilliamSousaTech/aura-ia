@@ -336,3 +336,72 @@ def test_conselho_com_aviso_do_usuario():
     avisos = [(int(em(15, 20).timestamp()), "estudo")]
     t = txt("O que devo fazer agora?", temp=24.0, umid=50.0, ldr=2000, agora=agora, avisos=avisos)
     assert "Você avisou que está em estudo." in t and "Pela rotina" not in t
+
+
+@pytest.mark.parametrize("hora,minuto,aparece", [(13, 0, True), (12, 59, False), (13, 20, True), (12, 0, False), (13, 59, True)])
+def test_lembrete_so_ate_60_minutos(hora, minuto, aparece):
+    t = txt("O que devo fazer agora?", agora=em(hora, minuto))
+    assert ("Daqui a" in t) is aparece
+
+
+def test_lembrete_de_exatamente_uma_hora():
+    assert "Daqui a 1 hora: faculdade." in txt("O que devo fazer agora?", agora=em(13, 0))
+
+
+def test_lembrete_na_hora_exata():
+    e = est(agora=em(13, 20))
+    e["contexto"]["minutos_ate_proxima"] = 0
+    assert "Está na hora: faculdade." in resp("O que devo fazer agora?", e)["resposta"]
+
+
+def test_minutos_negativos_viram_zero():
+    e = est(agora=em(13, 20))
+    e["contexto"]["minutos_ate_proxima"] = -5
+    assert "Está na hora: faculdade." in resp("O que devo fazer agora?", e)["resposta"]
+    assert resp("próxima atividade", e)["resposta"].endswith("Depois: faculdade em 0 minutos.")
+
+
+def test_lembrete_nao_aparece_se_proxima_some_mesmo_com_minutos():
+    e = est(agora=em(13, 20))
+    e["contexto"]["proxima"] = None                      # contexto inconsistente: há minutos, mas não há atividade
+    assert e["contexto"]["minutos_ate_proxima"] == 40
+    assert "Daqui a" not in resp("O que devo fazer agora?", e)["resposta"]
+
+
+def test_lembrete_nao_aparece_sem_minutos():
+    e = est(agora=em(13, 20))
+    e["contexto"]["minutos_ate_proxima"] = None
+    assert "Daqui a" not in resp("O que devo fazer agora?", e)["resposta"]
+
+
+def test_lembrete_nao_aparece_sem_proxima():
+    e = est(agora=em(13, 20))
+    e["contexto"]["proxima"], e["contexto"]["minutos_ate_proxima"] = None, None
+    assert "Daqui a" not in resp("O que devo fazer agora?", e)["resposta"]
+
+
+def test_conselho_sem_leitura_ainda_fala_da_rotina():
+    t = txt("O que devo fazer agora?", leitura=None, agora=em(13, 20))
+    assert t == "Ainda não chegou nenhuma leitura do ESP32. Confira se ele está ligado e com Wi-Fi. Daqui a 40 minutos: faculdade."
+
+
+def test_conselho_com_sensor_incompleto():
+    t = txt("O que devo fazer agora?", temp=None, umid=50.0, ldr=2000, agora=em(15, 30))
+    assert "O sensor não mandou: temperatura." in t
+
+
+def test_conselho_com_leitura_velha_avisa_a_idade():
+    t = txt("O que devo fazer agora?", atras=600, agora=em(15, 30))
+    assert "Atenção: esta leitura tem 10 minutos." in t
+
+
+def test_conselho_sem_contexto_so_fala_do_ambiente():
+    e = est(temp=24.0, umid=50.0, ldr=2000)
+    del e["contexto"]
+    assert resp("O que devo fazer agora?", e)["resposta"] == "O ambiente está tranquilo, não vejo nada para ajustar."
+
+
+def test_conselho_com_ambiente_quente_umido_e_escuro():
+    t = txt("O que devo fazer agora?", temp=33.0, umid=70.0, ldr=100, agora=em(15, 30))
+    assert t.startswith("Pelo ambiente, vale ligar o ventilador, beber água")
+    assert "abrir uma janela" in t and "acender uma luz" in t
