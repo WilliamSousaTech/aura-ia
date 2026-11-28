@@ -192,3 +192,97 @@ def test_categoria_luz_concorda_com_regras(invertido):
     cfg = {**CFG, "luz": {"invertido": invertido, "limites": [1200, 2800]}}
     for ldr in range(0, 4096, 25):
         assert es.categoria_luz(ldr, cfg) == regras.categorias(20.0, 50.0, ldr, cfg)[2], ldr
+
+
+def test_luz_texto_cobre_todas_as_categorias():
+    assert set(es.LUZ_TEXTO) == set(regras.LUZ_NOMES)
+
+
+def test_config_real_funciona():
+    cfg = yaml.safe_load((RAIZ / "config.yaml").read_text(encoding="utf-8"))
+    agora = em(0, 15, 30)
+    e = estado(lei=leitura(agora, ldr=100), agora=agora, cfg=cfg)
+    assert e["leitura"]["luz_texto"] in set(es.LUZ_TEXTO.values())
+
+
+# ======================================================================================
+# Fuso horário
+# ======================================================================================
+def test_agora_sem_fuso_e_recusado():
+    naive = datetime(2026, 11, 23, 15, 30)
+    r = montar(bloco("seg-sex", "14:00", "18:00", "faculdade"))
+    with pytest.raises(ValueError, match="fuso"):
+        es.montar_estado(None, r, [], naive, CFG)
+    with pytest.raises(ValueError, match="fuso"):
+        es.montar_leitura(Leitura(1, 25.0, 50.0, 100), naive, CFG)
+    with pytest.raises(ValueError, match="fuso"):
+        es.linha_do_dia(r, naive)
+
+
+@pytest.mark.parametrize("ruim", [None, "2026-11-23T15:30", 1795500000])
+def test_agora_que_nao_e_datetime(ruim):
+    with pytest.raises(ValueError, match="fuso"):
+        es.linha_do_dia(montar(bloco("seg", "08:00", "09:00", "trabalho")), ruim)
+
+
+def test_sem_leitura_ainda_exige_fuso():
+    with pytest.raises(ValueError, match="fuso"):
+        es.montar_estado(None, montar(bloco("seg", "08:00", "09:00", "trabalho")), [], datetime(2026, 11, 23), CFG)
+
+
+def test_agora_em_utc_usa_o_dia_local():
+    """Segunda 02:30 UTC ainda é domingo 23:30 em Fortaleza: vale a rotina do domingo."""
+    r = montar(bloco("dom", "22:00", "24:00", "descanso"), bloco("seg", "00:00", "05:00", "dormir"))
+    utc = datetime(2026, 11, 23, 2, 30, tzinfo=timezone.utc)
+    e = es.montar_estado(None, r, [], utc, CFG)
+    assert e["contexto"]["dia_semana"] == "dom" and e["contexto"]["hora_local"] == "23:30"
+    assert e["contexto"]["atividade"] == "descanso"
+    assert e["linha_do_dia"] == [{"inicio": "22:00", "fim": "24:00", "atividade": "descanso"}]
+
+
+def test_idade_independe_do_fuso_de_agora():
+    local = em(0, 15, 30)
+    utc = local.astimezone(timezone.utc)
+    lei = leitura(local, atras_s=90)
+    assert es.montar_leitura(lei, local, CFG)["ha_segundos"] == es.montar_leitura(lei, utc, CFG)["ha_segundos"] == 90
+
+
+# ======================================================================================
+# Linha do dia
+# ======================================================================================
+def test_linha_do_dia_formato_e_ordem():
+    r = montar(
+        bloco("seg", "20:00", "22:00", "academia"),
+        bloco("seg", "08:00", "11:00", "trabalho"),     # fora de ordem de propósito
+        bloco("seg", "22:00", "24:00", "dormir"),
+    )
+    assert es.linha_do_dia(r, em(0, 12)) == [
+        {"inicio": "08:00", "fim": "11:00", "atividade": "trabalho"},
+        {"inicio": "20:00", "fim": "22:00", "atividade": "academia"},
+        {"inicio": "22:00", "fim": "24:00", "atividade": "dormir"},
+    ]
+
+
+def test_meia_noite_vira_24_00():
+    r = montar(bloco("seg", "22:00", "24:00", "dormir"))
+    assert es.linha_do_dia(r, em(0))[0]["fim"] == "24:00"
+    assert es._hhmm(0) == "00:00" and es._hhmm(1440) == "24:00" and es._hhmm(605) == "10:05"
+
+
+def test_dia_sem_blocos_da_lista_vazia():
+    r = montar(bloco("seg-sex", "08:00", "11:00", "trabalho"))
+    assert es.linha_do_dia(r, em(6, 12)) == []            # domingo
+    e = es.montar_estado(None, r, [], em(6, 12), CFG)
+    assert e["linha_do_dia"] == [] and e["contexto"]["atividade"] == "livre" and e["contexto"]["origem"] == "livre"
+
+
+def test_so_blocos_do_dia_pedido():
+    r = montar(bloco("seg", "08:00", "09:00", "trabalho"), bloco("ter", "10:00", "11:00", "estudo"))
+    assert [b["atividade"] for b in es.linha_do_dia(r, em(0, 12))] == ["trabalho"]
+    assert [b["atividade"] for b in es.linha_do_dia(r, em(1, 12))] == ["estudo"]
+
+
+def test_bloco_que_atravessa_a_meia_noite_aparece_nos_dois_dias():
+    r = montar(bloco("seg", "22:00", "05:00", "dormir"))
+    assert es.linha_do_dia(r, em(0, 12)) == [{"inicio": "22:00", "fim": "24:00", "atividade": "dormir"}]
+    assert es.linha_do_dia(r, em(1, 12)) == [{"inicio": "00:00", "fim": "05:00", "atividade": "dormir"}]
