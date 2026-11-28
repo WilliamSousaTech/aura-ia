@@ -405,3 +405,75 @@ def test_conselho_com_ambiente_quente_umido_e_escuro():
     t = txt("O que devo fazer agora?", temp=33.0, umid=70.0, ldr=100, agora=em(15, 30))
     assert t.startswith("Pelo ambiente, vale ligar o ventilador, beber água")
     assert "abrir uma janela" in t and "acender uma luz" in t
+
+
+# ======================================================================================
+# Rotina
+# ======================================================================================
+def test_rotina_pela_rotina():
+    assert txt("Qual a próxima atividade?", agora=em(15, 30)) == "Pela rotina, agora é faculdade. Depois: academia em 4 horas e 30 minutos."
+
+
+def test_rotina_tempo_livre():
+    assert txt("Qual a próxima atividade?", agora=em(13, 20)) == "Agora não há nada na rotina: tempo livre. Depois: faculdade em 40 minutos."
+
+
+def test_rotina_com_aviso():
+    avisos = [(int(em(15, 20).timestamp()), "academia")]
+    t = txt("Qual a próxima atividade?", agora=em(15, 30), avisos=avisos)
+    assert t.startswith("Você avisou que está em academia.")
+
+
+@pytest.mark.parametrize("minutos,esperado", [(1, "1 minuto"), (60, "1 hora"), (90, "1 hora e 30 minutos"), (120, "2 horas")])
+def test_rotina_formata_o_tempo(minutos, esperado):
+    e = est(agora=em(15, 30))
+    e["contexto"]["minutos_ate_proxima"] = minutos
+    assert resp("próxima atividade", e)["resposta"].endswith(f"Depois: academia em {esperado}.")
+
+
+def test_rotina_sem_proxima():
+    e = est(agora=em(15, 30))
+    e["contexto"]["proxima"], e["contexto"]["minutos_ate_proxima"] = None, None
+    assert resp("próxima atividade", e)["resposta"] == "Pela rotina, agora é faculdade. Não há nada previsto nos próximos dias."
+
+
+def test_rotina_proxima_sem_minutos_nao_inventa_tempo():
+    e = est(agora=em(15, 30))
+    e["contexto"]["minutos_ate_proxima"] = None
+    assert "Depois:" not in resp("próxima atividade", e)["resposta"]
+
+
+def test_rotina_nao_precisa_de_leitura():
+    t = txt("Qual a próxima atividade?", leitura=None, agora=em(15, 30))
+    assert t.startswith("Pela rotina, agora é faculdade.")
+
+
+def test_rotina_sem_contexto():
+    assert resp("próxima atividade", {})["resposta"] == "Não tenho informação da sua rotina agora."
+
+
+def test_rotina_usa_nome_falado_da_atividade():
+    r = carregar_rotina({"blocos": [bloco("seg-sex", "13:00", "14:00", "se_arrumar")]})
+    assert txt("Qual a próxima atividade?", agora=em(12, 30), rotina=r).endswith("Depois: se arrumar em 30 minutos.")
+
+
+# ======================================================================================
+# Sem leitura, leitura velha, leitura estranha
+# ======================================================================================
+@pytest.mark.parametrize("pergunta", ["Está calor?", "Qual a umidade?", "Está escuro?", "Como está o ambiente?"])
+def test_sem_leitura_nao_inventa_numero(pergunta):
+    saida = resp(pergunta, leitura=None)
+    assert saida["resposta"] == "Ainda não chegou nenhuma leitura do ESP32. Confira se ele está ligado e com Wi-Fi."
+    assert "DHT11" not in saida["incerteza"]
+
+
+@pytest.mark.parametrize("estado", [{}, None, {"leitura": None}, {"leitura": "texto"}, {"leitura": []}])
+def test_estado_sem_leitura_utilizavel(estado):
+    assert rr.responder("Está calor?", estado, CFG)["resposta"].startswith("Ainda não chegou nenhuma leitura")
+
+
+def test_leitura_muito_velha_nao_da_numero():
+    saida = resp("Está calor?", temp=28.0, atras=3960)
+    assert saida["resposta"] == ("A última leitura é de há 1 hora e 6 minutos, então não dá para dizer como está agora. "
+                                 "Confira se o ESP32 está ligado e com Wi-Fi.")
+    assert "28" not in saida["resposta"] and "DHT11" not in saida["incerteza"]
