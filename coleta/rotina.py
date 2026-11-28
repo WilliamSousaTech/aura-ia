@@ -42,3 +42,9 @@ class Bloco:
     inicio_min: int    # minutos desde 00:00 (inclusivo)
     fim_min: int       # exclusivo; 1440 = meia-noite
     atividade: str
+
+
+@dataclass(frozen=True)
+class Rotina:
+    blocos: Tuple[Bloco, ...]
+    aviso_validade_h: float = 4.0
