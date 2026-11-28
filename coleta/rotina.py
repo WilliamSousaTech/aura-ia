@@ -59,3 +59,34 @@ def _um_dia(token: str) -> int:
     if t not in DIAS:
         raise ValueError(f"dia inválido: {token!r} (use {', '.join(DIAS)})")
     return DIAS.index(t)
+
+
+def parse_dias(valor) -> List[int]:
+    """'seg-sex', 'sab,dom', 'sab-seg' (dá a volta na semana) ou uma lista disso -> [0..6] ordenado, sem repetir."""
+    if isinstance(valor, str):
+        partes = [valor]
+    elif isinstance(valor, (list, tuple)):
+        partes = list(valor)
+    else:
+        raise ValueError("'dias' deve ser texto (ex.: \"seg-sex\") ou uma lista")
+    dias: List[int] = []
+    for parte in partes:
+        if not isinstance(parte, str):
+            raise ValueError(f"'dias' tem um item que não é texto: {parte!r}")
+        for item in parte.split(","):
+            item = item.strip()
+            if not item:
+                continue
+            if "-" in item:
+                primeiro, ultimo = (_um_dia(x) for x in item.split("-", 1))
+                i = primeiro
+                while True:
+                    dias.append(i)
+                    if i == ultimo:
+                        break
+                    i = (i + 1) % 7
+            else:
+                dias.append(_um_dia(item))
+    if not dias:
+        raise ValueError("'dias' está vazio")
+    return sorted(set(dias))
