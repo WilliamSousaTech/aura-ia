@@ -167,3 +167,220 @@ def carregar_config(caminho: Path = CAMINHO_CONFIG) -> dict:
 # ======================================================================================
 def _resposta_json(corpo: Any, status: int = 200, headers: Optional[Mapping[str, str]] = None) -> JSONResponse:
     return JSONResponse(corpo, status_code=status, headers={**CABECALHOS, **(headers or {})})
+
+
+def _resposta_erro(status: int, detalhe: str, headers: Optional[Mapping[str, str]] = None) -> JSONResponse:
+    return _resposta_json({"detalhe": detalhe}, status, headers)
+
+
+def _resposta_padrao_http(status: int) -> str:
+    return {404: M_NAO_ENCONTRADO, 405: M_METODO}.get(status, M_INTERNO if status >= 500 else "Pedido não aceito.")
+
+
+# ======================================================================================
+# A aplicação
+# ======================================================================================
+def criar_app(
+    *,
+    env: Optional[Mapping[str, str]] = None,
+    senha: Optional[str] = None,
+    firebase=None,
+    cfg: Optional[dict] = None,
+    rotina: Optional[ro.Rotina] = None,
+    relogio: Optional[Callable[[], datetime]] = None,
+    responder: ResponderFn = rr.responder,
+    pasta_web: Optional[Path] = None,
+) -> FastAPI:
+    """Monta o app. Tudo que não for passado é carregado na primeira chamada que precisar (os testes injetam tudo).
+
+    `responder(texto, estado, cfg)` devolve {resposta, origem_resposta, incerteza, intencao}. O `app` do módulo usa
+    o Transformer treinado (pasta modelo/) com as regras de reserva; aqui o padrão continua sendo as regras, para
+    os testes não dependerem de arquivos. Se a resposta trouxer `atividade_relatada`, o servidor registra a
+    atividade no Firebase e devolve `atividade_registrada` (true/false); a chave `atividade_relatada` não sai na API.
+    """
+    app = FastAPI(title="Assistente do quarto", docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
+    cache: dict = {}
+    trava = threading.Lock()
+    agora_local = relogio or (lambda: datetime.now(ro.FUSO_LOCAL))
+    pagina = (pasta_web or PASTA_WEB) / "index.html"
+
+    def _variaveis() -> Mapping[str, str]:
+        return os.environ if env is None else env
+
+    def _uma_vez(chave: str, construir: Callable[[], Any]):
+        with trava:
+            if chave not in cache:      # se construir() falhar, nada fica guardado e a próxima chamada tenta de novo
+                cache[chave] = construir()
+            return cache[chave]
+
+    def _cliente_firebase():
+        if firebase is not None:
+            return firebase
+
+        def construir():
+            try:
+                return ClienteFirebase.de_ambiente(_variaveis())
+            except ValueError as e:     # a mensagem só tem NOMES de variáveis; vai para o log, não para o cliente
+                logger.error("Firebase sem configuração: %s", e)
+                raise _Falha(503, M_SEM_FIREBASE) from None
+        return _uma_vez("firebase", construir)
+
+    def _config() -> dict:
+        if cfg is not None:
+            return cfg
+
+        def construir():
+            try:
+                return carregar_config()
+            except (OSError, ValueError) as e:
+                logger.error("config.yaml: %s", e)
+                raise _Falha(503, M_CONFIG) from None
+        return _uma_vez("cfg", construir)
+
+    def _rotina() -> ro.Rotina:
+        if rotina is not None:
+            return rotina
+
+        def construir():
+            try:
+                return ro.ler_rotina(str(CAMINHO_ROTINA))
+            except (OSError, ValueError) as e:
+                logger.error("rotina.yaml: %s", e)
+                raise _Falha(503, M_CONFIG) from None
+        return _uma_vez("rotina", construir)
+
+    def _autorizar(request: Request) -> None:
+        esperada = validar_senha_configurada(senha if senha is not None else _variaveis().get(VARIAVEL_SENHA))
+        if not senha_confere(senha_do_cabecalho(request.headers.get("authorization")), esperada):
+            raise _Falha(401, M_NAO_AUTORIZADO, {"WWW-Authenticate": f'Basic realm="{REALM}", charset="UTF-8"'})
+
+    async def _bloqueante(funcao: Callable, *args):
+        """Roda `funcao` em outra thread e traduz as falhas: ErroFirebase vira 503, o resto vira 500."""
+        try:
+            return await run_in_threadpool(funcao, *args)
+        except _Falha:
+            raise
+        except ErroFirebase as e:
+            logger.warning("Firebase: %s", e)
+            raise _Falha(503, M_FIREBASE) from None
+        except Exception:
+            logger.exception("erro inesperado")
+            raise _Falha(500, M_INTERNO) from None
+
+    async def _ler_json(request: Request) -> Any:
+        anunciado = request.headers.get("content-length", "")
+        if anunciado.isascii() and anunciado.isdigit() and int(anunciado) > MAX_CORPO:
+            raise _Falha(413, M_GRANDE)
+        pedacos, total = [], 0
+        async for pedaco in request.stream():      # corpo sem Content-Length também é limitado
+            total += len(pedaco)
+            if total > MAX_CORPO:
+                raise _Falha(413, M_GRANDE)
+            pedacos.append(pedaco)
+        try:
+            return json.loads(b"".join(pedacos))
+        except (ValueError, RecursionError):
+            raise _Falha(422, M_JSON) from None
+
+    # ---------------------------------------------------------------- tarefas bloqueantes
+    def _ler_pagina() -> bytes:
+        try:
+            return pagina.read_bytes()
+        except OSError:
+            logger.error("página não encontrada: %s", pagina)
+            raise _Falha(503, M_PAGINA) from None
+
+    def _estado_atual() -> dict:
+        agora, r, c, fb = agora_local(), _rotina(), _config(), _cliente_firebase()
+        leitura = fb.ultima_leitura()
+        desde = max(0, int(agora.timestamp() - r.aviso_validade_h * 3600))
+        avisos = fb.avisos_recentes(desde, es.atividades_validas(r))
+        return es.montar_estado(leitura, r, avisos, agora, c)
+
+    def _responder(texto: str) -> dict:
+        estado = _estado_atual()
+        resultado = dict(responder(texto, estado, _config()))
+        slug = resultado.pop("atividade_relatada", None)
+        if slug:
+            try:
+                resultado["atividade_registrada"] = bool(_registrar(slug))
+            except Exception:                  # a resposta já está pronta: falhar ao anotar não pode derrubá-la
+                logger.warning("não foi possível registrar a atividade contada na conversa")
+                resultado["atividade_registrada"] = False
+        return resultado
+
+    def _registrar(atividade: str) -> bool:
+        validas = es.atividades_validas(_rotina())
+        if atividade not in validas:
+            return False
+        _cliente_firebase().registrar_atividade(atividade, validas)
+        return True
+
+    # ---------------------------------------------------------------- erros
+    @app.exception_handler(_Falha)
+    async def _tratar_falha(_request: Request, exc: _Falha):
+        return _resposta_erro(exc.status, exc.detalhe, exc.headers)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _tratar_http(_request: Request, exc: StarletteHTTPException):
+        return _resposta_erro(exc.status_code, _resposta_padrao_http(exc.status_code), getattr(exc, "headers", None))
+
+    @app.exception_handler(Exception)
+    async def _tratar_resto(_request: Request, exc: Exception):
+        logger.error("erro fora das rotas", exc_info=exc)
+        return _resposta_erro(500, M_INTERNO)
+
+    # ---------------------------------------------------------------- rotas
+    @app.get("/saude")
+    async def saude():
+        return _resposta_json({"ok": True})
+
+    @app.get("/")
+    async def inicio(request: Request):
+        _autorizar(request)
+        html = await _bloqueante(_ler_pagina)
+        return Response(html, media_type="text/html; charset=utf-8", headers={**CABECALHOS, **CABECALHOS_HTML})
+
+    @app.get("/estado")
+    async def estado(request: Request):
+        _autorizar(request)
+        return _resposta_json(await _bloqueante(_estado_atual))
+
+    @app.post("/perguntar")
+    async def perguntar(request: Request):
+        _autorizar(request)
+        dados = await _ler_json(request)
+        texto = dados.get("texto") if isinstance(dados, dict) else None
+        if not isinstance(texto, str):
+            raise _Falha(422, M_SEM_TEXTO)
+        if not texto.strip():
+            raise _Falha(422, M_TEXTO_VAZIO)
+        if len(texto) > MAX_TEXTO:
+            raise _Falha(422, M_TEXTO_LONGO)
+        return _resposta_json(await _bloqueante(_responder, texto))
+
+    @app.post("/atividade")
+    async def atividade(request: Request):
+        _autorizar(request)
+        dados = await _ler_json(request)
+        nome = dados.get("atividade") if isinstance(dados, dict) else None
+        if not isinstance(nome, str):
+            raise _Falha(422, M_SEM_ATIVIDADE)
+        if not await _bloqueante(_registrar, nome):
+            raise _Falha(422, M_ATIVIDADE)
+        return _resposta_json({"ok": True})
+
+    return app
+
+
+app = criar_app(responder=ResponderPadrao())
+
+
+def main() -> None:
+    """Uso local: python -m servidor.app  (exige SENHA_ACESSO e as variáveis FIREBASE_*; fala só com localhost)."""
+    import uvicorn
+    uvicorn.run("servidor.app:app", host="127.0.0.1", port=int(os.environ.get("PORT", "8000")))
+
+
+if __name__ == "__main__":
+    main()
