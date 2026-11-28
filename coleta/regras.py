@@ -27,3 +27,12 @@ def categorias(temp_c: float, umid_pct: float, ldr_raw: int, cfg: dict) -> tuple
         categorizar(umid_pct, cfg["umidade_pct"]["limites"], UMID_NOMES),
         categorizar(luz, cfg["luz"]["limites"], LUZ_NOMES),
     )
+
+
+_ADJ_TEMP = {"amena": "agradável", "quente": "quente", "muito_quente": "muito quente"}
+_ADJ_UMID = {"seca": "seco", "confortavel": "com umidade confortável", "umida": "úmido"}
+_ADJ_LUZ = {"baixa": "pouco iluminado", "media": "com luz moderada", "alta": "bem iluminado"}
+
+
+def _juntar(partes: list[str]) -> str:
+    return partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " e " + partes[-1]
