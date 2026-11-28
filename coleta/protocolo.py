@@ -1,0 +1,15 @@
+"""Protocolo ESP32 -> PC: uma linha de texto por mensagem. Sem I/O, só parsing e validação.
+
+Formato (8 campos separados por vírgula):
+    <tipo>,<ms>,<temp_c>,<umid_pct>,<ldr_raw>,<pot_raw>,<nivel>,<ir>
+    tipo: "D" = telemetria periódica | "B" = botão apertado (pede para salvar uma amostra)
+    temp_c / umid_pct: "nan" quando o DHT11 falha
+    ldr_raw, pot_raw: 0..4095 (ADC de 12 bits) | nivel: 1..5 | ir: 1 = obstáculo detectado
+Linhas que não começam com "D," ou "B," (comentários "# ...", log de boot, ruído) são ignoradas.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+
