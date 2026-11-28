@@ -269,3 +269,70 @@ def test_luz_alta_sem_calor_nao_sugere_cortina():
 
 def test_luz_alta_sem_temperatura_nao_sugere_cortina():
     assert txt("Está escuro?", ldr=3500, temp=None) == "Está bem iluminado."
+
+
+def test_luz_nao_mistura_conselho_de_calor():
+    t = txt("Está escuro?", ldr=100, temp=33.0, umid=25.0).lower()
+    assert t == "está pouco iluminado. vale acender uma luz."
+    assert "ventila" not in t and "água" not in t
+
+
+@pytest.mark.parametrize("ldr,trecho", [(1199, "pouco iluminado"), (1200, "moderada"), (2799, "moderada"), (2800, "bem iluminado")])
+def test_luz_nos_limites(ldr, trecho):
+    assert trecho in txt("luz", ldr=ldr)
+
+
+def test_sensor_de_luz_falhou():
+    assert txt("luz", ldr=None) == "O sensor de luz não mandou valor na última leitura."
+
+
+# ======================================================================================
+# Ambiente
+# ======================================================================================
+def test_ambiente_completo():
+    t = txt("Como está o ambiente?", temp=27.44, umid=52.0, ldr=100)
+    assert t == ("O ambiente está assim: 27,4 °C (quente), umidade de 52 % (confortável) e luz baixa. "
+                 "Vale ventilar o ambiente, acender uma luz e beber água.")
+
+
+def test_ambiente_tudo_bem():
+    t = txt("Como está o ambiente?", temp=24.0, umid=50.0, ldr=2000)
+    assert t == "O ambiente está assim: 24 °C (agradável), umidade de 50 % (confortável) e luz moderada."
+
+
+def test_ambiente_com_campo_faltando():
+    t = txt("Como está o ambiente?", temp=None, umid=50.0, ldr=2000)
+    assert t == "O ambiente está assim: umidade de 50 % (confortável) e luz moderada. O sensor não mandou: temperatura."
+
+
+def test_ambiente_com_dois_campos_faltando():
+    t = txt("Como está o ambiente?", temp=None, umid=None, ldr=2000)
+    assert "O sensor não mandou: temperatura e umidade." in t
+
+
+def test_ambiente_sem_nenhum_valor():
+    assert txt("Como está o ambiente?", temp=None, umid=None, ldr=None) == "O sensor não mandou nenhum valor na última leitura."
+
+
+def test_pergunta_com_dois_assuntos_vira_ambiente():
+    assert resp("calor e umidade")["intencao"] == "ambiente"
+
+
+# ======================================================================================
+# Conselho
+# ======================================================================================
+def test_conselho_com_calor_e_aula_chegando():
+    t = txt("O que devo fazer agora?", temp=28.0, umid=52.0, ldr=2000, agora=em(13, 20))
+    assert t == "Pelo ambiente, vale ventilar o ambiente e beber água. Daqui a 40 minutos: faculdade."
+
+
+def test_conselho_ambiente_tranquilo_e_rotina_agora():
+    t = txt("O que devo fazer agora?", temp=24.0, umid=50.0, ldr=2000, agora=em(15, 30))
+    assert t == "O ambiente está tranquilo, não vejo nada para ajustar. Pela rotina, agora é faculdade."
+
+
+def test_conselho_com_aviso_do_usuario():
+    agora = em(15, 30)
+    avisos = [(int(em(15, 20).timestamp()), "estudo")]
+    t = txt("O que devo fazer agora?", temp=24.0, umid=50.0, ldr=2000, agora=agora, avisos=avisos)
+    assert "Você avisou que está em estudo." in t and "Pela rotina" not in t
