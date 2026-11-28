@@ -182,3 +182,29 @@ def escrever_csv(caminho: str, leituras: Iterable[Leitura]) -> None:
         for l in sorted(leituras, key=lambda x: x.ts):
             escritor.writerow([l.ts, ts_para_local(l.ts), f"{l.temp_c:.1f}", f"{l.umid_pct:.1f}", l.ldr])
     os.replace(temporario, caminho)
+
+
+# ---------- relatos de atividade (o que a pessoa disse que estava fazendo) ----------
+Aviso = Tuple[int, str]     # (ts_utc, atividade)
+
+
+def parse_atividades(dados) -> Tuple[List[Aviso], int]:
+    """/atividades/<ts_utc> = {"atividade": "academia"}. Devolve (avisos ordenados, quantos foram descartados).
+
+    Chave que não é um ts plausível ou nome fora de [a-z0-9_]{1,40} é descartado, nunca derruba os outros.
+    """
+    if not dados:
+        return [], 0
+    if not isinstance(dados, dict):
+        raise ErroFirebase("resposta inesperada do Firebase ao ler /atividades")
+    avisos: List[Aviso] = []
+    descartados = 0
+    for chave, valor in dados.items():
+        nome = valor.get("atividade") if isinstance(valor, dict) else None
+        ok = (isinstance(chave, str) and chave.isascii() and chave.isdigit() and int(chave) >= TS_MINIMO
+              and isinstance(nome, str) and _NOME_ATIVIDADE.match(nome) is not None)
+        if ok:
+            avisos.append((int(chave), nome))
+        else:
+            descartados += 1
+    return sorted(avisos), descartados
