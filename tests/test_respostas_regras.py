@@ -130,3 +130,85 @@ def test_so_a_primeira_parte_da_pergunta_conta():
 def test_palavra_exata_sol_nao_casa_com_solucao():
     assert rr.detectar_intencao("qual a solução?") == "desconhecida"
     assert rr.detectar_intencao("tem sol?") == "luz"
+
+
+def test_toda_intencao_e_alcancavel_e_responde():
+    exemplos = {"vazio": "", "saudacao": "oi", "historico": "resumo do dia", "conselho": "o que devo fazer?",
+                "rotina": "qual a próxima atividade?", "temperatura": "está calor?", "umidade": "qual a umidade?",
+                "luz": "está escuro?", "ambiente": "como está o ambiente?", "desconhecida": "blablabla"}
+    assert set(exemplos) == set(rr.INTENCOES)
+    for intencao, pergunta in exemplos.items():
+        saida = resp(pergunta)
+        assert saida["intencao"] == intencao
+        assert isinstance(saida["resposta"], str) and saida["resposta"].strip()
+
+
+# ======================================================================================
+# Formatação
+# ======================================================================================
+@pytest.mark.parametrize("minutos,esperado", [
+    (0, "0 minutos"), (1, "1 minuto"), (2, "2 minutos"), (59, "59 minutos"), (60, "1 hora"), (61, "1 hora e 1 minuto"),
+    (90, "1 hora e 30 minutos"), (120, "2 horas"), (135, "2 horas e 15 minutos"), (270, "4 horas e 30 minutos"),
+])
+def test_duracao_min(minutos, esperado):
+    assert rr._duracao_min(minutos) == esperado
+
+
+@pytest.mark.parametrize("segundos,esperado", [
+    (1, "1 segundo"), (2, "2 segundos"), (59, "59 segundos"), (60, "1 minuto"), (119, "1 minuto"), (600, "10 minutos"),
+    (3600, "1 hora"), (3960, "1 hora e 6 minutos"),
+])
+def test_duracao_s(segundos, esperado):
+    assert rr._duracao_s(segundos) == esperado
+
+
+@pytest.mark.parametrize("valor,esperado", [
+    (27.0, "27"), (27.44, "27,4"), (0.0, "0"), (-3.0, "-3"), (-3.5, "-3,5"), (100, "100"), (52.04, "52"),
+])
+def test_dec(valor, esperado):
+    assert rr._dec(valor) == esperado
+
+
+@pytest.mark.parametrize("itens,esperado", [(["a"], "a"), (["a", "b"], "a e b"), (["a", "b", "c"], "a, b e c")])
+def test_juntar(itens, esperado):
+    assert rr._juntar(itens) == esperado
+
+
+def test_nome_atividade():
+    assert rr.nome_atividade("se_arrumar") == "se arrumar"
+    assert rr.nome_atividade("faculdade") == "faculdade"
+    assert rr.nome_atividade("minha_coisa_nova") == "minha coisa nova"
+    for vazio in (None, "", 5):
+        assert rr.nome_atividade(vazio) == "tempo livre"
+
+
+def test_todo_botao_padrao_tem_nome_falado():
+    assert all(a in rr.NOMES_ATIVIDADE for a in es.ATIVIDADES_PADRAO)
+
+
+# ======================================================================================
+# Temperatura
+# ======================================================================================
+def test_temperatura_amena():
+    t = txt("Está calor?", temp=24.0)
+    assert t == "A temperatura está em cerca de 24 °C, agradável."
+
+
+def test_temperatura_quente():
+    assert txt("Está calor?", temp=28.0) == "A temperatura está em cerca de 28 °C, quente. Vale ventilar o ambiente e beber água."
+
+
+def test_temperatura_muito_quente():
+    t = txt("Está calor?", temp=33.5)
+    assert t == "A temperatura está em cerca de 33,5 °C, muito quente. Vale ligar o ventilador e beber água."
+    assert t.count("beber água") == 1
+
+
+@pytest.mark.parametrize("temp,categoria", [(25.9, "agradável"), (26.0, "quente"), (30.9, "quente"), (31.0, "muito quente")])
+def test_temperatura_nos_limites(temp, categoria):
+    assert f", {categoria}." in txt("temperatura", temp=temp)
+
+
+def test_temperatura_so_fala_de_temperatura():
+    t = txt("Está calor?", temp=28.0, umid=70.0, ldr=100)
+    assert "janela" not in t and "luz" not in t.lower() and "umidade" not in t
