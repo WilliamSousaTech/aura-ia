@@ -210,3 +210,92 @@ def test_parte_dos_exemplos_simula_sensor_sem_leitura_e_velho(corpus):
     sensores = [e.contexto[2] for e in corpus["teste"]]
     assert 0.02 < sensores.count("s_nd") / len(sensores) < 0.16
     assert 0.01 < sensores.count("s_velha") / len(sensores) < 0.12
+
+
+def test_rotulo_de_atividade_segue_a_rotina_quando_nao_e_relato(corpus):
+    for e in corpus["teste"]:
+        if e.intencao == "relato" or e.origem != "real":
+            continue
+        dt = datetime.fromtimestamp(e.ts, tz=ro.FUSO_LOCAL)
+        assert e.atividade == ro.atividade_efetiva(ROTINA, (), dt)[0]
+
+
+def test_relato_tem_atividade_que_a_pessoa_disse(corpus):
+    formas = G["usuario"]["relato_atividades"]
+    n = 0
+    for e in corpus["treino"]:
+        if e.intencao == "relato":
+            n += 1
+            assert e.atividade in formas
+            palavras = {w for f in formas[e.atividade] for w in f.split()}
+            assert palavras & set(e.usuario)
+    assert n > 100
+
+
+def test_todas_as_intencoes_aparecem_no_treino(corpus):
+    assert {e.intencao for e in corpus["treino"]} == set(c.INTENCOES)
+
+
+def test_relatos_reais_entram_na_parte_do_tempo_deles():
+    rel = [(T0 + 3600, "academia"), (T0 + 47 * 3600, "estudo"), (T0 + 10, "atividade_inexistente")]
+    corp = gc.construir_corpus(leituras(), CFG, ROTINA, G, rel, n_treino=20, n_validacao=20, n_teste=20, n_cobertura=5)
+    ex = {p: [e for e in corp[p] if e.origem == "relato"] for p in gc.PARTES}
+    assert [e.atividade for e in ex["treino"]] == ["academia"] * 3
+    assert [e.atividade for e in ex["teste"]] == ["estudo"] * 3
+    assert ex["validacao"] == []
+    assert all(e.intencao == "relato" and e.contexto[2] == "s_ok" for e in ex["treino"] + ex["teste"])
+
+
+def test_relato_sem_leitura_proxima_fica_sem_sensor():
+    rel = [(T0 + 400 * 3600, "estudo")]           # muito depois da última leitura
+    corp = gc.construir_corpus(leituras(), CFG, ROTINA, G, rel, n_treino=20, n_validacao=20, n_teste=20, n_cobertura=5)
+    relatos = [e for e in corp["teste"] if e.origem == "relato"]
+    assert len(relatos) == 3 and all(e.contexto[2] == "s_nd" for e in relatos)
+
+
+def test_relato_muda_a_atividade_dos_exemplos_seguintes():
+    # aviso "academia" na segunda 09:00 local: vale por 4 h, até um bloco começar; às 10h não começou nada novo
+    rel = [(T0, "academia")]
+    corp = gc.construir_corpus(leituras(), CFG, ROTINA, G, rel, n_treino=2000, n_validacao=20, n_teste=20, n_cobertura=0)
+    depois = [e for e in corp["treino"] if e.origem == "real" and e.intencao != "relato"
+              and T0 <= e.ts < T0 + 3600]
+    assert depois and all(e.atividade == "academia" for e in depois)
+
+
+def test_poucas_leituras_e_recusado():
+    with pytest.raises(ValueError, match="poucas leituras"):
+        gc.construir_corpus(leituras(horas=1)[:50], CFG, ROTINA, G)
+
+
+def test_buraco_grande_deixa_uma_parte_vazia_e_e_recusado():
+    base = leituras(horas=3)
+    sozinha = [Leitura(T0 + 30 * 24 * 3600, 25, 40, 2000)]
+    # 3 horas de dados concentrados no começo e 1 leitura no fim: validação e teste ficam sem leituras
+    with pytest.raises(ValueError, match="parte"):
+        gc.construir_corpus(base + sozinha, CFG, ROTINA, G, minimo_por_parte=5)
+
+
+@pytest.mark.parametrize("fracoes", [(0.0, 0.5), (0.9, 0.2), (0.5, 0.5), (-0.1, 0.3)])
+def test_fracoes_invalidas(fracoes):
+    with pytest.raises(ValueError, match="frações"):
+        gc.construir_corpus(leituras(), CFG, ROTINA, G, fracoes=fracoes)
+
+
+def test_palavras_do_corpus_so_do_conjunto_dado(corpus):
+    u, r = gc.palavras_do_corpus(corpus["treino"][:5])
+    assert u and r and all(isinstance(p, str) for p in u | r)
+
+
+def test_estatisticas_somam_o_total(corpus):
+    est = gc.estatisticas(corpus)
+    for parte, dados in est.items():
+        assert sum(dados["por_intencao"].values()) == dados["exemplos"] == len(corpus[parte])
+
+
+# ------------------------------------------------------------------ arquivos e linha de comando
+def test_ler_relatos_csv(tmp_path):
+    arq = tmp_path / "a.csv"
+    arq.write_text("ts_utc,atividade\n1700000100,estudo\nxx,estudo\n1700000200,naoexiste\n1700000300,academia\n,\n",
+                   encoding="utf-8")
+    assert gc.ler_relatos_csv(arq, ATIVS) == [(1700000100, "estudo"), (1700000300, "academia")]
+    assert gc.ler_relatos_csv(tmp_path / "nao_existe.csv", ATIVS) == []
