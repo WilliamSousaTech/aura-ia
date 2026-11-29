@@ -60,3 +60,50 @@ def test_perda_so_conta_posicoes_marcadas():
     assert torch.allclose(m.perda_mascarada(logits, alvos, mascara), esperado, atol=1e-6)
     with pytest.raises(ValueError):
         m.perda_mascarada(logits, alvos, torch.zeros(2, 4))
+
+
+def test_o_modelo_aprende_a_decorar_um_lote_pequeno():
+    torch.manual_seed(1)
+    modelo = m.TransformerPequeno(CFG).train()
+    ids = torch.randint(0, 50, (4, 12))
+    opt = torch.optim.AdamW(modelo.parameters(), lr=1e-2)
+    antes = None
+    for _ in range(150):
+        perda = m.perda_mascarada(modelo(ids[:, :-1]), ids[:, 1:], torch.ones(4, 11))
+        antes = float(perda.detach()) if antes is None else antes
+        opt.zero_grad()
+        perda.backward()
+        opt.step()
+    assert float(perda.detach()) < 0.3 * antes
+
+
+def test_todo_peso_recebe_gradiente():
+    modelo = m.TransformerPequeno(CFG).train()
+    ids = torch.randint(0, 50, (2, 8))
+    m.perda_mascarada(modelo(ids[:, :-1]), ids[:, 1:], torch.ones(2, 7)).backward()
+    sem = [n for n, p in modelo.named_parameters() if p.grad is None or float(p.grad.abs().sum()) == 0.0]
+    assert sem == [] or all("wpe" in n for n in sem)       # posições nunca usadas podem ficar sem gradiente
+
+
+def test_contagem_de_parametros_bate_com_a_conta():
+    e, v, bs, nl = 16, 50, 16, 2
+    por_bloco = (2 * e) + (e * 3 * e + 3 * e) + (e * e + e) + (2 * e) + (e * 4 * e + 4 * e) + (4 * e * e + e)
+    esperado = v * e + bs * e + nl * por_bloco + 2 * e + e * v
+    assert m.contar_parametros(_novo()) == esperado
+
+
+def test_exportar_npz_tem_todas_as_chaves_e_formas(tmp_path):
+    modelo = _novo()
+    m.exportar_npz(modelo, tmp_path / "x" / "pesos.npz")
+    dados = np.load(tmp_path / "x" / "pesos.npz")
+    assert set(dados.files) == set(m.nomes_dos_pesos(CFG.n_layer))
+    assert dados["wte"].shape == (50, 16) and dados["head.w"].shape == (16, 50) and dados["b0.qkv.w"].shape == (16, 48)
+    assert all(dados[k].dtype == np.float32 for k in dados.files)
+
+
+@pytest.mark.parametrize("kwargs", [dict(n_embd=15, n_head=4), dict(n_layer=0), dict(dropout=1.0), dict(vocab_size=0)])
+def test_config_invalida(kwargs):
+    base = dict(vocab_size=10, block_size=8, n_layer=1, n_head=2, n_embd=8, dropout=0.0)
+    base.update(kwargs)
+    with pytest.raises(ValueError):
+        m.ConfigModelo(**base)
