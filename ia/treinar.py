@@ -313,3 +313,37 @@ def imprimir_relatorio(r: dict, log: Callable[[str], None] = print) -> None:
     log("\nAvisos:")
     for aviso in r["avisos"]:
         log(f"  - {aviso}")
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    from coleta.baixar_firebase import ler_csv
+    ap = argparse.ArgumentParser(description="Treina o Transformer pequeno do zero (CPU).")
+    ap.add_argument("--csv", default="data/raw/leituras.csv")
+    ap.add_argument("--relatos", default="data/raw/atividades.csv")
+    ap.add_argument("--saida", default=PASTA_PADRAO)
+    ap.add_argument("--passos", type=int, default=2000)
+    ap.add_argument("--lote", type=int, default=64)
+    ap.add_argument("--lr", type=float, default=3e-3)
+    ap.add_argument("--semente", type=int, default=42)
+    ap.add_argument("--camadas", type=int, default=3)
+    ap.add_argument("--embd", type=int, default=64)
+    ap.add_argument("--cabecas", type=int, default=4)
+    args = ap.parse_args(argv)
+    torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
+    cfg_sensores = yaml.safe_load(Path("config.yaml").read_text(encoding="utf-8"))
+    rotina = ro.ler_rotina("rotina.yaml")
+    try:
+        leituras = ler_csv(args.csv)
+        relatos = gc.ler_relatos_csv(args.relatos, gc.atividades_do_modelo(rotina))
+        relatorio = executar(leituras, cfg_sensores, rotina, relatos, args.saida, args.passos, args.lote, args.lr,
+                             args.semente, n_layer=args.camadas, n_embd=args.embd, n_head=args.cabecas)
+    except (ValueError, OSError) as e:
+        print(f"Erro: {e}", file=sys.stderr)
+        return 1
+    imprimir_relatorio(relatorio)
+    print(f"\nModelo salvo em {args.saida}/ (pesos.npz, vocab.json, config.json, relatorio.json)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
