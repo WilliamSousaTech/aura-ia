@@ -148,3 +148,15 @@ def _pasta_com_vocab(tmp_path, diferenca_no_config):
     vocab.salvar(tmp_path / "vocab.json")
     (tmp_path / "config.json").write_text(json.dumps({"arquitetura": arq}), encoding="utf-8")
     return len(vocab)
+
+
+def test_vocabulario_de_outro_modelo_e_recusado(tmp_path):
+    _pasta_com_vocab(tmp_path, diferenca_no_config=1)
+    with pytest.raises(ValueError, match="vocab.json"):
+        ModeloNumpy.carregar(tmp_path)
+
+
+def test_pasta_coerente_carrega(tmp_path):
+    n = _pasta_com_vocab(tmp_path, diferenca_no_config=0)
+    modelo, vocab, config = ModeloNumpy.carregar(tmp_path)
+    assert modelo.vocab_size == n == len(vocab) and config["arquitetura"]["n_embd"] == 8
