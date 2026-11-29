@@ -89,3 +89,123 @@ def perda_media(modelo: mdl.TransformerPequeno, dados, lote: int = 256) -> float
         total += float((por_token * mm).sum())
         contagem += float(mm.sum())
     return total / contagem
+
+
+def treinar(corpus_treino, dados_val, vocab: Vocabulario, cfg: mdl.ConfigModelo, passos: int = 3000, lote: int = 64,
+            lr: float = 3e-3, semente: int = 42, avaliar_a_cada: int = 200, paciencia: int = 6,
+            log: Callable[[str], None] = lambda s: None) -> Tuple[mdl.TransformerPequeno, List[dict]]:
+    """Treina e devolve (melhor modelo pela validação, histórico)."""
+    random.seed(semente)
+    np.random.seed(semente)
+    torch.manual_seed(semente)
+    ids, mascara, _ = corpus_treino
+    modelo = mdl.TransformerPequeno(cfg)
+    otimizador = torch.optim.AdamW(modelo.parameters(), lr=lr, betas=(0.9, 0.99), weight_decay=0.01)
+    gerador = torch.Generator().manual_seed(semente)
+    historico: List[dict] = []
+    melhor, melhor_estado, sem_melhora = float("inf"), None, 0
+    inicio = time.perf_counter()
+    perdas_recentes: List[float] = []
+    for passo in range(1, passos + 1):
+        modelo.train()
+        for grupo in otimizador.param_groups:
+            grupo["lr"] = lr_no_passo(passo - 1, passos, lr)
+        idx = torch.randint(0, ids.shape[0], (lote,), generator=gerador)
+        x, m = ids[idx], mascara[idx]
+        logits = modelo(x[:, :-1])                               # forward
+        perda = mdl.perda_mascarada(logits, x[:, 1:], m[:, 1:])  # loss
+        otimizador.zero_grad(set_to_none=True)
+        perda.backward()                                         # backward
+        torch.nn.utils.clip_grad_norm_(modelo.parameters(), 1.0)
+        otimizador.step()                                        # step
+        perdas_recentes.append(float(perda.detach()))
+        if passo % avaliar_a_cada == 0 or passo == passos:
+            p_val = perda_media(modelo, dados_val)
+            reg = {"passo": passo, "perda_treino": round(float(np.mean(perdas_recentes)), 4),
+                   "perda_validacao": round(p_val, 4), "segundos": round(time.perf_counter() - inicio, 1)}
+            perdas_recentes = []
+            historico.append(reg)
+            log(f"passo {passo:5d} | treino {reg['perda_treino']:.4f} | validação {reg['perda_validacao']:.4f} "
+                f"| {reg['segundos']}s")
+            if p_val < melhor - 1e-4:
+                melhor, melhor_estado, sem_melhora = p_val, copy.deepcopy(modelo.state_dict()), 0
+            else:
+                sem_melhora += 1
+                if sem_melhora >= paciencia:
+                    log(f"parada antecipada: {paciencia} avaliações sem melhorar a validação")
+                    break
+    if melhor_estado is not None:
+        modelo.load_state_dict(melhor_estado)
+    modelo.eval()
+    return modelo, historico
+
+
+# ======================================================================================
+# Avaliação
+# ======================================================================================
+@torch.no_grad()
+def acuracia_com_resposta_certa_na_entrada(modelo, vocab: Vocabulario, dados) -> Dict[str, float]:
+    """Intenção e atividade previstas com o roteiro certo nas posições anteriores ("teacher forcing")."""
+    ids, _, inicios = dados
+    modelo.eval()
+    ids_int = torch.tensor(vocab.ids_de(c.INTENCAO_TOKENS))
+    ids_ativ = torch.tensor([i for i, t in enumerate(vocab.itos) if t.startswith("a_")])
+    ok_int = ok_ativ = 0
+    for i in range(0, ids.shape[0], 256):
+        x, ini = ids[i:i + 256], inicios[i:i + 256]
+        logits = modelo(x)
+        linhas = torch.arange(x.shape[0])
+        prev_int = ids_int[logits[linhas, ini - 1][:, ids_int].argmax(dim=1)]
+        prev_ativ = ids_ativ[logits[linhas, ini + 1][:, ids_ativ].argmax(dim=1)]
+        ok_int += int((prev_int == x[linhas, ini]).sum())
+        ok_ativ += int((prev_ativ == x[linhas, ini + 2]).sum())
+    n = ids.shape[0]
+    return {"intencao": ok_int / n, "atividade": ok_ativ / n}
+
+
+def _marcadores(contexto: Sequence[str]) -> set:
+    """Marcadores que existem para este contexto (como em Contexto.valores, mas a partir dos tokens)."""
+    if contexto[2] == "s_nd":
+        return set()
+    saida = set()
+    if contexto[3] != "t_nd":
+        saida.add(c.MARCADOR_TEMP)
+    if contexto[4] != "u_nd":
+        saida.add(c.MARCADOR_UMID)
+    return saida
+
+
+def avaliar_geracao(modelo, vocab: Vocabulario, exemplos: Sequence[gc.Exemplo], respostas_do_treino: set, n: int = 150,
+                    semente: int = 0) -> Tuple[Dict[str, float], List[dict]]:
+    """Gera de verdade (token a token) para `n` exemplos do conjunto e mede o que importa para o servidor."""
+    def logits_fn(ids: List[int]) -> np.ndarray:
+        with torch.no_grad():
+            return modelo(torch.tensor([ids], dtype=torch.long))[0, -1].numpy()
+
+    gerador = Gerador(vocab, logits_fn)
+    rng = random.Random(semente)
+    escolhidos = rng.sample(list(exemplos), min(n, len(exemplos)))
+    ok_int = ok_ativ = terminou = novas = marcadores_ok = 0
+    distintas = set()
+    amostras: List[dict] = []
+    for i, e in enumerate(escolhidos):
+        disponiveis = _marcadores(e.contexto)
+        g = gerador.gerar(e.contexto, e.usuario, disponiveis, semente=semente + i)
+        sem_trava = gerador.gerar(e.contexto, e.usuario, disponiveis, semente=semente + i,
+                                  proibir_marcadores_sem_valor=False)
+        ok_int += g.intencao == e.intencao
+        ok_ativ += g.atividade == e.atividade
+        terminou += g.terminou
+        novas += g.resposta not in respostas_do_treino
+        distintas.add(g.resposta)
+        marcadores_ok += not tx.marcadores_sem_valor(" ".join(sem_trava.resposta), {m: "" for m in disponiveis})
+        if len(amostras) < 10:
+            amostras.append({"contexto": " ".join(e.contexto), "pessoa": " ".join(e.usuario),
+                             "intencao": g.intencao, "atividade": g.atividade,
+                             "confianca_atividade": round(g.prob_atividade, 2),
+                             "resposta": tx.juntar_resposta(g.resposta)})
+    n_real = len(escolhidos)
+    return ({"exemplos": n_real, "intencao": ok_int / n_real, "atividade": ok_ativ / n_real,
+             "terminou_sozinho": terminou / n_real, "frases_novas": novas / n_real,
+             "respostas_distintas": len(distintas) / n_real,
+             "marcadores_corretos_sem_trava": marcadores_ok / n_real}, amostras)
