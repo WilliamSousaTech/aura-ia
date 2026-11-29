@@ -1,0 +1,29 @@
+{
+ "versao": 3,
+ "arquitetura": {
+  "vocab_size": 929,
+  "block_size": 112,
+  "n_layer": 3,
+  "n_head": 4,
+  "n_embd": 64,
+  "dropout": 0.1
+ },
+ "atividades": [
+  "trabalho",
+  "faculdade",
+  "academia",
+  "estudo",
+  "projeto",
+  "freela",
+  "descanso",
+  "dormir",
+  "compromisso",
+  "almoco_livre",
+  "se_arrumar",
+  "jantar_dormir",
+  "manha_livre",
+  "livre"
+ ],
+ "treinado_em": "2026-11-28T17:53:42+00:00",
+ "aviso": "Protótipo de estudante em calibração. O texto de treino vem de uma gramática escrita pelos autores e das leituras reais do ESP32; o modelo não foi validado por especialista."
+}

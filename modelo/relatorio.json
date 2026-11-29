@@ -1,0 +1,623 @@
+{
+ "erros_no_teste": [
+  {
+   "pessoa": "oi eu estou de boa agora",
+   "contexto": "d_qui h19 p_noite r_compromisso s_ok t_muito_quente u_seca l_baixa",
+   "intencao_esperada": "relato",
+   "intencao_modelo": "relato",
+   "confianca_intencao": 1.0,
+   "atividade_esperada": "descanso",
+   "atividade_modelo": "compromisso",
+   "confianca_atividade": 0.99,
+   "resposta": "Anotei que você está num compromisso. O quarto está muito quente, com o ar seco e com pouca luz. Vale beber água e ligar o ventilador. Boa sorte no compromisso!"
+  },
+  {
+   "pessoa": "me fala me recomenda um livro ?",
+   "contexto": "d_qui h15 p_tarde r_estudo s_ok t_muito_quente u_seca l_alta",
+   "intencao_esperada": "desconhecida",
+   "intencao_modelo": "conselho",
+   "confianca_intencao": 0.96,
+   "atividade_esperada": "estudo",
+   "atividade_modelo": "estudo",
+   "confianca_atividade": 1.0,
+   "resposta": "Sugiro beber água e ligar o ventilador. Bom foco nos estudos!"
+  },
+  {
+   "pessoa": "ola estou no trabalho",
+   "contexto": "d_qui h17 p_tarde r_compromisso s_ok t_muito_quente u_seca l_baixa",
+   "intencao_esperada": "relato",
+   "intencao_modelo": "relato",
+   "confianca_intencao": 1.0,
+   "atividade_esperada": "trabalho",
+   "atividade_modelo": "compromisso",
+   "confianca_atividade": 0.84,
+   "resposta": "Combinado, você está num compromisso. Aqui o ambiente está muito quente, com o ar seco e com pouca luz. Recomendo beber água e ligar o ventilador. Boa sorte no compromisso!"
+  },
+  {
+   "pessoa": "como fazer lasanha",
+   "contexto": "d_qui h18 p_noite r_compromisso s_ok t_muito_quente u_seca l_baixa",
+   "intencao_esperada": "desconhecida",
+   "intencao_modelo": "conselho",
+   "confianca_intencao": 0.6,
+   "atividade_esperada": "compromisso",
+   "atividade_modelo": "compromisso",
+   "confianca_atividade": 1.0,
+   "resposta": "Recomendo beber água e ligar o ventilador. Boa noite!"
+  },
+  {
+   "pessoa": "manda um email pro professor ?",
+   "contexto": "d_qui h19 p_noite r_compromisso s_ok t_muito_quente u_seca l_baixa",
+   "intencao_esperada": "desconhecida",
+   "intencao_modelo": "ensinar",
+   "confianca_intencao": 0.52,
+   "atividade_esperada": "compromisso",
+   "atividade_modelo": "compromisso",
+   "confianca_atividade": 1.0,
+   "resposta": "Vou guardar isso: <fato>."
+  },
+  {
+   "pessoa": "o que tenho amanha ?",
+   "contexto": "d_qui h16 p_tarde r_compromisso s_nd t_nd u_nd l_nd",
+   "intencao_esperada": "semana",
+   "intencao_modelo": "agenda",
+   "confianca_intencao": 0.98,
+   "atividade_esperada": "compromisso",
+   "atividade_modelo": "compromisso",
+   "confianca_atividade": 1.0,
+   "resposta": "Falta <tempo> para <prox>."
+  },
+  {
+   "pessoa": "qual o maior oceano",
+   "contexto": "d_qui h12 p_tarde r_nenhum s_ok t_muito_quente u_confortavel l_alta",
+   "intencao_esperada": "desconhecida",
+   "intencao_modelo": "outro_momento",
+   "confianca_intencao": 0.95,
+   "atividade_esperada": "almoco_livre",
+   "atividade_modelo": "almoco_livre",
+   "confianca_atividade": 1.0,
+   "resposta": "Só consigo ver o agora, não o que já passou nem o que vem. No momento: o quarto está muito quente, com umidade confortável e com muita luz."
+  }
+ ],
+ "parametros": 276160,
+ "vocabulario": 929,
+ "passos_feitos": 2000,
+ "leituras": 4427,
+ "dias_de_dados": 3.06,
+ "relatos_reais": 3,
+ "exemplos": {
+  "treino": 9000,
+  "validacao": 600,
+  "teste": 609
+ },
+ "perda_inicial_esperada": 6.8341,
+ "melhor_perda_validacao": 0.1707,
+ "perda_teste": 0.1825,
+ "perplexidade_teste": 1.2,
+ "acuracia_teste_com_roteiro_certo": {
+  "intencao": 0.9786535303776683,
+  "atividade": 0.9901477832512315
+ },
+ "geracao_no_teste": {
+  "exemplos": 150,
+  "intencao": 0.9666666666666667,
+  "atividade": 0.9866666666666667,
+  "terminou_sozinho": 1.0,
+  "frases_novas": 0.43333333333333335,
+  "respostas_distintas": 0.8666666666666667,
+  "marcadores_corretos_sem_trava": 1.0,
+  "ficha_exata": 0.88,
+  "exemplos_com_ficha": 25
+ },
+ "baselines_no_teste": {
+  "atividade_mais_frequente": 0.009852216748768473,
+  "atividade_so_pela_rotina": 0.3333333333333333,
+  "intencao_mais_frequente": 0.20032840722495895,
+  "intencao_por_palavras_chave": 0.3448275862068966
+ },
+ "perguntas_reais": {
+  "acerto": 1.0,
+  "casos": [
+   {
+    "pergunta": "Agora estou em casa",
+    "esperada": "relato",
+    "modelo": "relato",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Certo, com tempo livre agora. O ambiente está muito quente, com o ar seco e com pouca luz. Vale a pena beber água e ligar o ventilador. Ótima noite para você!"
+   },
+   {
+    "pergunta": "Agora estou na aula do Gabriel, mlops",
+    "esperada": "relato",
+    "modelo": "relato",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Anotado: você está na faculdade agora. Neste momento está muito quente, com o ar seco e com pouca luz. Vale beber água e baixar o ar-condicionado. Boa aula!"
+   },
+   {
+    "pergunta": "Amanhã quais meus compromissos??",
+    "esperada": "agenda",
+    "modelo": "agenda",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Falta <tempo> para <prox>."
+   },
+   {
+    "pergunta": "Hoje a noite tenho compromisso?",
+    "esperada": "agenda",
+    "modelo": "agenda",
+    "confianca": 0.89,
+    "acertou": true,
+    "resposta": "Na rotina, o próximo horário é <prox>, em <tempo>."
+   },
+   {
+    "pergunta": "Hoje a noite",
+    "esperada": "agenda",
+    "modelo": "agenda",
+    "confianca": 0.56,
+    "acertou": true,
+    "resposta": "Sua próxima atividade é <prox>, em <tempo>."
+   },
+   {
+    "pergunta": "Como estava a temperatura semana passada?",
+    "esperada": "outro_momento",
+    "modelo": "outro_momento",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Não faço previsões nem guardo o histórico. Só sei o que o sensor mede agora."
+   },
+   {
+    "pergunta": "Como estava a temperatura ontem à tarde",
+    "esperada": "outro_momento",
+    "modelo": "outro_momento",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Só consigo ver o agora, não o que já passou nem o que vem. Agora: o sensor mostra um ambiente muito quente, com o ar seco e com pouca luz."
+   },
+   {
+    "pergunta": "O que é redes neurais",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 0.62,
+    "acertou": true,
+    "resposta": "Não sei responder isso. Posso falar da temperatura, da umidade, da luz ou da sua rotina."
+   },
+   {
+    "pergunta": "Na faculdade não é ventilador, é ar-condicionado",
+    "esperada": "comentario",
+    "modelo": "comentario",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Anotado, obrigado! Vou melhorar nos próximos treinos."
+   },
+   {
+    "pergunta": "Obrigado!",
+    "esperada": "comentario",
+    "modelo": "comentario",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Anotado, obrigado!"
+   },
+   {
+    "pergunta": "Ola",
+    "esperada": "saudacao",
+    "modelo": "saudacao",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Boa noite! Na sua rotina, este é o horário de estar num compromisso. Por aqui está muito quente, com o ar seco e com pouca luz."
+   },
+   {
+    "pergunta": "Como está a umidade?",
+    "esperada": "umidade",
+    "modelo": "umidade",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Neste momento, a umidade está em cerca de <umid> por cento. A umidade está boa. O ambiente está ótimo assim."
+   },
+   {
+    "pergunta": "Como vc se chama?",
+    "esperada": "ajuda",
+    "modelo": "ajuda",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Pode me chamar de Aura. Eu lembro dos seus planos, das suas aulas e cuido do conforto do quarto. Tente perguntar: qual a próxima atividade?"
+   },
+   {
+    "pergunta": "Qual as aulas tenho durante a semana?",
+    "esperada": "semana",
+    "modelo": "semana",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Pelo que eu sei, <info>."
+   },
+   {
+    "pergunta": "Quais os professores tenho",
+    "esperada": "perguntar_fato",
+    "modelo": "perguntar_fato",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Pelo que eu sei, <info>."
+   },
+   {
+    "pergunta": "Mais tarde irei para a igreja",
+    "esperada": "plano",
+    "modelo": "plano",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Anotado: <evento>. Confirma aqui embaixo?"
+   },
+   {
+    "pergunta": "Mais tarde vou ir para a igreja",
+    "esperada": "plano",
+    "modelo": "plano",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Combinado! Vou lembrar: <evento>."
+   },
+   {
+    "pergunta": "Meu professor de MLOps é o Gabriel",
+    "esperada": "ensinar",
+    "modelo": "ensinar",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Anotado na memória: <fato>."
+   }
+  ]
+ },
+ "fora_do_assunto_nunca_vistas": {
+  "acerto": 0.85,
+  "casos": [
+   {
+    "pergunta": "o que e redes neurais",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 0.62,
+    "acertou": true,
+    "resposta": "Isso eu não sei. Vale procurar no Google. Eu posso te contar como está o ambiente."
+   },
+   {
+    "pergunta": "qual a capital do japao",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Não tenho essa informação. Meu trabalho é acompanhar o ambiente e os seus horários."
+   },
+   {
+    "pergunta": "quem pintou a mona lisa",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Desculpe, não respondo esse tipo de pergunta. Eu só falo do ambiente e da rotina."
+   },
+   {
+    "pergunta": "quanto e sete vezes oito",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Isso eu não sei. Vale procurar no Google. Eu posso te contar como está o ambiente."
+   },
+   {
+    "pergunta": "o que e deep learning",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 0.91,
+    "acertou": true,
+    "resposta": "Não fui treinada para isso. Sou especialista no seu ambiente e na sua rotina."
+   },
+   {
+    "pergunta": "qual o maior oceano",
+    "esperada": "desconhecida",
+    "modelo": "outro_momento",
+    "confianca": 0.98,
+    "acertou": false,
+    "resposta": "Não tenho o histórico das leituras aqui. Posso dizer como está agora."
+   },
+   {
+    "pergunta": "me recomenda um livro",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 0.48,
+    "acertou": true,
+    "resposta": "Isso foge do que eu sei. Eu cuido do ambiente e da sua rotina. Para essa pergunta, vale pesquisar no Google."
+   },
+   {
+    "pergunta": "como fazer lasanha",
+    "esperada": "desconhecida",
+    "modelo": "conselho",
+    "confianca": 0.6,
+    "acertou": false,
+    "resposta": "É bom beber água e ligar o ventilador. Bom compromisso!"
+   },
+   {
+    "pergunta": "quem ganhou a copa de 2002",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 0.93,
+    "acertou": true,
+    "resposta": "Não consigo responder isso. Pergunte sobre temperatura, umidade, luz ou horários."
+   },
+   {
+    "pergunta": "qual o preco do euro",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Não consigo responder isso. Pergunte sobre temperatura, umidade, luz ou horários."
+   },
+   {
+    "pergunta": "abre o instagram",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Não sei responder isso. Posso falar da temperatura, da umidade, da luz ou da sua rotina."
+   },
+   {
+    "pergunta": "manda um email pro professor",
+    "esperada": "desconhecida",
+    "modelo": "ensinar",
+    "confianca": 0.95,
+    "acertou": false,
+    "resposta": "Entendi! <fato>. Confirma?"
+   },
+   {
+    "pergunta": "o que e a teoria da relatividade",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Essa não é comigo. Para assuntos gerais, uma busca na internet resolve melhor."
+   },
+   {
+    "pergunta": "quantos ossos tem o corpo humano",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Isso eu não sei. Vale procurar no Google. Eu posso te contar como está o ambiente."
+   },
+   {
+    "pergunta": "qual a altura do everest",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Não tenho essa informação. Meu trabalho é acompanhar o ambiente e os seus horários."
+   },
+   {
+    "pergunta": "toca um forro",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Isso eu não sei. Vale procurar no Google. Eu posso te contar como está o ambiente."
+   },
+   {
+    "pergunta": "qual a melhor faculdade do brasil",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Isso foge do que eu sei. Eu cuido do ambiente e da sua rotina. Para essa pergunta, vale pesquisar no Google."
+   },
+   {
+    "pergunta": "como trocar o pneu do carro",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Não consigo responder isso. Pergunte sobre temperatura, umidade, luz ou horários."
+   },
+   {
+    "pergunta": "o que significa api",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Não sei. Eu só conheço o seu ambiente e a sua rotina de estudo."
+   },
+   {
+    "pergunta": "me ensina a tocar violao",
+    "esperada": "desconhecida",
+    "modelo": "desconhecida",
+    "confianca": 1.0,
+    "acertou": true,
+    "resposta": "Não consigo responder isso. Pergunte sobre temperatura, umidade, luz ou horários."
+   }
+  ]
+ },
+ "historico": [
+  {
+   "passo": 200,
+   "perda_treino": 2.6509,
+   "perda_validacao": 0.5854,
+   "segundos": 68.8
+  },
+  {
+   "passo": 400,
+   "perda_treino": 0.4659,
+   "perda_validacao": 0.3036,
+   "segundos": 143.4
+  },
+  {
+   "passo": 600,
+   "perda_treino": 0.3289,
+   "perda_validacao": 0.2487,
+   "segundos": 226.7
+  },
+  {
+   "passo": 800,
+   "perda_treino": 0.2756,
+   "perda_validacao": 0.2238,
+   "segundos": 308.8
+  },
+  {
+   "passo": 1000,
+   "perda_treino": 0.2427,
+   "perda_validacao": 0.2051,
+   "segundos": 396.0
+  },
+  {
+   "passo": 1200,
+   "perda_treino": 0.2225,
+   "perda_validacao": 0.194,
+   "segundos": 483.6
+  },
+  {
+   "passo": 1400,
+   "perda_treino": 0.2064,
+   "perda_validacao": 0.1832,
+   "segundos": 569.6
+  },
+  {
+   "passo": 1600,
+   "perda_treino": 0.1956,
+   "perda_validacao": 0.1769,
+   "segundos": 650.3
+  },
+  {
+   "passo": 1800,
+   "perda_treino": 0.1884,
+   "perda_validacao": 0.1718,
+   "segundos": 728.6
+  },
+  {
+   "passo": 2000,
+   "perda_treino": 0.1836,
+   "perda_validacao": 0.1707,
+   "segundos": 804.0
+  }
+ ],
+ "amostras": [
+  {
+   "contexto": "d_qui h16 p_tarde r_compromisso s_ok t_muito_quente u_seca l_baixa",
+   "pessoa": "o ar esta seco",
+   "intencao": "umidade",
+   "atividade": "compromisso",
+   "confianca_atividade": 1.0,
+   "ficha": "",
+   "resposta": "A umidade do ar está em cerca de <umid> por cento. O ar está agradável. O ambiente está ótimo assim."
+  },
+  {
+   "contexto": "d_qui h17 p_tarde r_compromisso s_ok t_muito_quente u_seca l_baixa",
+   "pessoa": "status",
+   "intencao": "ambiente",
+   "atividade": "compromisso",
+   "confianca_atividade": 1.0,
+   "ficha": "",
+   "resposta": "O ambiente está muito quente, com o ar seco e com pouca luz. Pode ser bom beber água e ligar o ventilador."
+  },
+  {
+   "contexto": "d_qui h12 p_tarde r_se_arrumar s_ok t_muito_quente u_seca l_alta",
+   "pessoa": "umidade do quarto",
+   "intencao": "umidade",
+   "atividade": "se_arrumar",
+   "confianca_atividade": 1.0,
+   "ficha": "",
+   "resposta": "Estou lendo cerca de <umid> por cento de umidade. Está confortável. Está tudo em ordem."
+  },
+  {
+   "contexto": "d_qui h19 p_noite r_compromisso s_ok t_muito_quente u_seca l_baixa",
+   "pessoa": "oi eu estou de boa agora",
+   "intencao": "relato",
+   "atividade": "compromisso",
+   "confianca_atividade": 0.99,
+   "ficha": "",
+   "resposta": "Anotei que você está num compromisso. O quarto está muito quente, com o ar seco e com pouca luz. Vale beber água e ligar o ventilador. Boa sorte no compromisso!"
+  },
+  {
+   "contexto": "d_qui h18 p_noite r_compromisso s_ok t_muito_quente u_seca l_baixa",
+   "pessoa": "quais aulas tenho na semana",
+   "intencao": "semana",
+   "atividade": "compromisso",
+   "confianca_atividade": 1.0,
+   "ficha": "",
+   "resposta": "Pelo que você me ensinou, <info>."
+  },
+  {
+   "contexto": "d_qui h10 p_manha r_se_arrumar s_ok t_muito_quente u_confortavel l_alta",
+   "pessoa": "como fico mais confortavel",
+   "intencao": "conselho",
+   "atividade": "se_arrumar",
+   "confianca_atividade": 1.0,
+   "ficha": "",
+   "resposta": "Uma dica: beber água e ligar o ventilador. Bom dia e bom foco!"
+  },
+  {
+   "contexto": "d_qui h13 p_tarde r_nenhum s_ok t_muito_quente u_seca l_alta",
+   "pessoa": "qual o horario de compiladores ?",
+   "intencao": "perguntar_fato",
+   "atividade": "se_arrumar",
+   "confianca_atividade": 1.0,
+   "ficha": "f_materia <c4>",
+   "resposta": "Segundo a sua rotina, <info>."
+  },
+  {
+   "contexto": "d_qui h18 p_noite r_compromisso s_ok t_muito_quente u_seca l_baixa",
+   "pessoa": "amanha tenho academia ?",
+   "intencao": "agenda",
+   "atividade": "compromisso",
+   "confianca_atividade": 1.0,
+   "ficha": "",
+   "resposta": "Falta <tempo> para <prox>. Eu só sei o que vem a seguir. Os outros dias estão na rotina cadastrada."
+  },
+  {
+   "contexto": "d_qui h11 p_manha r_academia s_velha t_muito_quente u_seca l_alta",
+   "pessoa": "ta abafado",
+   "intencao": "umidade",
+   "atividade": "academia",
+   "confianca_atividade": 1.0,
+   "ficha": "",
+   "resposta": "A umidade está em cerca de <umid> por cento. O ar está agradável. Não precisa ajustar nada. Atenção: essa leitura já tem alguns minutos."
+  },
+  {
+   "contexto": "d_qui h13 p_tarde r_nenhum s_ok t_muito_quente u_seca l_alta",
+   "pessoa": "esta quente aqui ?",
+   "intencao": "temperatura",
+   "atividade": "se_arrumar",
+   "confianca_atividade": 1.0,
+   "ficha": "",
+   "resposta": "A temperatura está em cerca de <temp> graus. Está muito quente. Que tal ligar o ventilador e beber água?"
+  }
+ ],
+ "avisos": [
+  "Protótipo de estudante em calibração. O texto de treino vem de uma gramática escrita pelos autores e das leituras reais do ESP32; o modelo não foi validado por especialista.",
+  "Os rótulos de atividade dos exemplos vêm da rotina cadastrada (e dos relatos reais, se houver). Acertar a atividade mostra que o modelo reproduziu essa rotina, não que descobriu um padrão novo.",
+  "Dados de 3.1 dia(s): horários que não aparecem no teste não foram avaliados.",
+  "Os exemplos de 'cobertura' (horários sorteados na semana) e a degradação do sensor são simulados."
+ ],
+ "experimento": {
+  "nome": "lr_3e-3",
+  "params": {
+   "passos": 2000,
+   "lote": 64,
+   "semente": 42,
+   "n_embd": 64,
+   "n_layer": 3,
+   "n_head": 4,
+   "dropout": 0.1,
+   "lr": 0.003
+  },
+  "run_id": "b5b8c9d2bcc5403ebfb78948a955a243",
+  "dataset": "aura-quarto-v20261128",
+  "comparados": [
+   {
+    "nome": "lr_1e-2",
+    "melhor_perda_validacao": 0.1727,
+    "run_id": "cd0bb6b42f8242c183b8e1003058d75a"
+   },
+   {
+    "nome": "lr_3e-3",
+    "melhor_perda_validacao": 0.1707,
+    "run_id": "b5b8c9d2bcc5403ebfb78948a955a243"
+   },
+   {
+    "nome": "lr_1e-3",
+    "melhor_perda_validacao": 0.1915,
+    "run_id": "790e591fffb54aa19e252552bf7e40cf"
+   }
+  ]
+ }
+}
