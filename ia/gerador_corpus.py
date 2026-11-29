@@ -406,3 +406,81 @@ def construir_corpus(leituras, cfg: dict, rotina: ro.Rotina, g: dict, relatos: S
             corpus[parte_de(ts) if ts >= t0 else "treino"].append(
                 gerar_exemplo(rng, g, ctx, slug, possiveis, "relato", ts, "relato", slug))
     return corpus
+
+
+def palavras_do_corpus(exemplos: Iterable[Exemplo]) -> Tuple[set, set]:
+    """(palavras da pessoa, palavras da resposta) de um conjunto de exemplos (usado só com o TREINO)."""
+    usuario, resposta = set(), set()
+    for e in exemplos:
+        usuario.update(e.usuario)
+        resposta.update(e.resposta)
+    return usuario, resposta
+
+
+# ======================================================================================
+# Arquivos e linha de comando
+# ======================================================================================
+def ler_relatos_csv(caminho, atividades: Sequence[str]) -> List[Tuple[int, str]]:
+    """CSV com colunas ts_utc,atividade (os avisos do Firebase). Linhas inválidas são ignoradas."""
+    caminho = Path(caminho)
+    if not caminho.exists():
+        return []
+    saida: List[Tuple[int, str]] = []
+    with caminho.open(newline="", encoding="utf-8") as f:
+        for linha in csv.DictReader(f):
+            try:
+                ts, atividade = int(float(linha["ts_utc"])), str(linha["atividade"]).strip()
+            except (KeyError, ValueError, TypeError):
+                continue
+            if atividade in atividades:
+                saida.append((ts, atividade))
+    return saida
+
+
+def estatisticas(corpus: Dict[str, List[Exemplo]]) -> Dict[str, dict]:
+    saida = {}
+    for parte, exemplos in corpus.items():
+        por_intencao: Dict[str, int] = {}
+        por_origem: Dict[str, int] = {}
+        for e in exemplos:
+            por_intencao[e.intencao] = por_intencao.get(e.intencao, 0) + 1
+            por_origem[e.origem] = por_origem.get(e.origem, 0) + 1
+        saida[parte] = {"exemplos": len(exemplos), "por_intencao": por_intencao, "por_origem": por_origem}
+    return saida
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    from coleta.baixar_firebase import ler_csv
+    ap = argparse.ArgumentParser(description="Mostra (e opcionalmente salva) o texto de treino gerado.")
+    ap.add_argument("--csv", default="data/raw/leituras.csv")
+    ap.add_argument("--relatos", default="data/raw/atividades.csv")
+    ap.add_argument("--amostras", type=int, default=12, help="quantos exemplos mostrar do treino")
+    ap.add_argument("--saida", default="", help="salva todos os exemplos em um arquivo .jsonl (para ler ou entregar)")
+    ap.add_argument("--semente", type=int, default=42)
+    args = ap.parse_args(argv)
+    cfg = yaml.safe_load(Path("config.yaml").read_text(encoding="utf-8"))
+    rotina = ro.ler_rotina("rotina.yaml")
+    g = carregar_gramatica(atividades_do_modelo(rotina))
+    relatos = ler_relatos_csv(args.relatos, atividades_do_modelo(rotina))
+    try:
+        corpus = construir_corpus(ler_csv(args.csv), cfg, rotina, g, relatos, semente=args.semente)
+    except (ValueError, OSError) as e:
+        print(f"Erro: {e}", file=sys.stderr)
+        return 1
+    print(json.dumps(estatisticas(corpus), ensure_ascii=False, indent=1))
+    for e in corpus["treino"][:args.amostras]:
+        t = e.como_texto()
+        print(f"\n[{t['origem']}] {t['contexto']}\n  pessoa: {t['usuario']}\n  atividade: {t['atividade']} | intenção: {t['intencao']}"
+              f"\n  resposta: {t['resposta']}")
+    if args.saida:
+        Path(args.saida).parent.mkdir(parents=True, exist_ok=True)
+        with open(args.saida, "w", encoding="utf-8") as f:
+            for parte, exemplos in corpus.items():
+                for e in exemplos:
+                    f.write(json.dumps({"parte": parte, **e.como_texto()}, ensure_ascii=False) + "\n")
+        print(f"\nSalvo em {args.saida}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
