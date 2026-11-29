@@ -307,3 +307,102 @@ def _escolher_intencao(rng: random.Random) -> str:
         if x < acumulado:
             return nome
     return "desconhecida"
+
+
+def _idade_simulada(rng: random.Random) -> Optional[int]:
+    x = rng.random()
+    if x < P_SEM_LEITURA:
+        return None
+    if x < P_SEM_LEITURA + P_LEITURA_VELHA:
+        return rng.randint(c.LEITURA_VELHA_S + 20, c.LEITURA_MUITO_VELHA_S - 100)
+    return rng.randint(0, 60)
+
+
+def gerar_exemplo(rng: random.Random, g: dict, ctx: c.Contexto, atividade_agora: str, relatos_possiveis: Sequence[str],
+                  origem: str, ts: Optional[int], intencao: Optional[str] = None,
+                  atividade_relato: Optional[str] = None) -> Exemplo:
+    """Um exemplo completo. Sem `intencao`, sorteia uma. Em 'relato', a atividade é a que a pessoa disse."""
+    intencao = intencao or _escolher_intencao(rng)
+    atividade = atividade_agora
+    if intencao == "relato":
+        atividade = atividade_relato or _pick(rng, relatos_possiveis)
+    for _ in range(8):                       # frases longas demais são sorteadas de novo
+        fala = tx.tokens_usuario(compor_fala(rng, g, intencao, atividade))
+        resposta = tx.tokens_resposta(compor_resposta(rng, g, intencao, ctx, atividade))
+        if len(resposta) <= sq.MAX_RESPOSTA:
+            return Exemplo(ts, ctx.tokens, tuple(fala), intencao, atividade, tuple(resposta), origem)
+    raise ValueError(f"não consegui gerar resposta curta para a intenção {intencao!r}; encurte as frases da gramática")
+
+
+def _dt_cobertura(dia: int, hora: int, minuto: int) -> datetime:
+    base = datetime.combine(SEGUNDA_DE_REFERENCIA + timedelta(days=dia), datetime.min.time())
+    return base.replace(hour=hora, minute=minuto)
+
+
+def construir_corpus(leituras, cfg: dict, rotina: ro.Rotina, g: dict, relatos: Sequence[Tuple[int, str]] = (),
+                     semente: int = 42, n_treino: int = 6000, n_validacao: int = 600, n_teste: int = 600,
+                     n_cobertura: int = 3000, fracoes: Tuple[float, float] = (0.70, 0.15),
+                     minimo_por_parte: int = 30) -> Dict[str, List[Exemplo]]:
+    """Corpus dividido em 'treino', 'validacao' e 'teste' por ORDEM DE TEMPO das leituras."""
+    if not (0 < fracoes[0] < fracoes[0] + fracoes[1] < 1):
+        raise ValueError(f"frações inválidas: {fracoes}")
+    leituras = sorted(leituras, key=lambda x: x.ts)
+    if len(leituras) < 3 * minimo_por_parte:
+        raise ValueError(f"poucas leituras ({len(leituras)}): preciso de pelo menos {3 * minimo_por_parte} "
+                         "para dividir em treino, validação e teste")
+    t0, t1 = leituras[0].ts, leituras[-1].ts
+    corte_treino = t0 + fracoes[0] * (t1 - t0)
+    corte_val = t0 + (fracoes[0] + fracoes[1]) * (t1 - t0)
+
+    def parte_de(ts: float) -> str:
+        return "treino" if ts <= corte_treino else "validacao" if ts <= corte_val else "teste"
+
+    linhas: Dict[str, list] = {p: [] for p in PARTES}
+    for lei in leituras:
+        linhas[parte_de(lei.ts)].append(lei)
+    for p in PARTES:
+        if len(linhas[p]) < minimo_por_parte:
+            raise ValueError(f"a parte '{p}' ficou com {len(linhas[p])} leituras (mínimo {minimo_por_parte}): "
+                             "as leituras estão muito concentradas no tempo ou há um buraco grande")
+
+    atividades = atividades_do_modelo(rotina)
+    possiveis = [a for a in g["usuario"]["relato_atividades"] if a in atividades]
+    relatos = sorted((int(t), a) for t, a in relatos if a in atividades)
+    tamanhos = {"treino": n_treino, "validacao": n_validacao, "teste": n_teste}
+    corpus: Dict[str, List[Exemplo]] = {p: [] for p in PARTES}
+
+    for parte in PARTES:
+        rng = random.Random(f"{semente}:{parte}")
+        for _ in range(tamanhos[parte]):
+            lei = linhas[parte][rng.randrange(len(linhas[parte]))]
+            ctx = c.contexto_de_leitura(lei.ts, lei.temp_c, lei.umid_pct, lei.ldr, cfg, _idade_simulada(rng))
+            dt = datetime.fromtimestamp(lei.ts, tz=ro.FUSO_LOCAL)
+            corpus[parte].append(gerar_exemplo(rng, g, ctx, _atividade_do_momento(rotina, relatos, dt, lei.ts),
+                                               possiveis, "real", lei.ts))
+
+    # Cobertura: horários sorteados na semana toda, SÓ no treino (o modelo precisa ver todos os dias e horas).
+    rng = random.Random(f"{semente}:cobertura")
+    for _ in range(n_cobertura):
+        lei = linhas["treino"][rng.randrange(len(linhas["treino"]))]
+        dia, hora, minuto = rng.randrange(7), rng.randrange(24), rng.randrange(60)
+        ctx = c.construir(dia, hora, _idade_simulada(rng), lei.temp_c, lei.umid_pct, lei.ldr, cfg)
+        atividade = ro.atividade_efetiva(rotina, (), _dt_cobertura(dia, hora, minuto))[0]
+        corpus["treino"].append(gerar_exemplo(rng, g, ctx, atividade, possiveis, "cobertura", None))
+
+    # Relatos reais: a pessoa disse o que estava fazendo naquele instante. Vão para a parte do tempo deles.
+    tempos = [x.ts for x in leituras]
+    rng = random.Random(f"{semente}:relatos")
+    for ts, slug in relatos:
+        if slug not in possiveis:
+            continue
+        i = bisect.bisect_left(tempos, ts)
+        candidatos = [leituras[j] for j in (i - 1, i) if 0 <= j < len(leituras)]
+        lei = min(candidatos, key=lambda x: abs(x.ts - ts)) if candidatos else None
+        idade = abs(lei.ts - ts) if lei is not None and abs(lei.ts - ts) <= JANELA_RELATO_S else None
+        dt = datetime.fromtimestamp(ts, tz=ro.FUSO_LOCAL)
+        ctx = (c.contexto_de_leitura(ts, lei.temp_c, lei.umid_pct, lei.ldr, cfg, idade) if lei is not None
+               else c.construir(dt.weekday(), dt.hour, None, None, None, None, cfg))
+        for _ in range(3):
+            corpus[parte_de(ts) if ts >= t0 else "treino"].append(
+                gerar_exemplo(rng, g, ctx, slug, possiveis, "relato", ts, "relato", slug))
+    return corpus
