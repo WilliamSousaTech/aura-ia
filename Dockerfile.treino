@@ -1,4 +1,4 @@
-# Treino do Transformer em CPU (PyTorch). Lê data/raw/leituras.csv e grava em modelo/.
+# Pipeline de treino em CPU (PyTorch): RAW -> PROCESSED -> CURATED -> 3 experimentos (MLflow) -> modelo/ e reports/.
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -8,11 +8,10 @@ WORKDIR /app
 COPY requirements-treino.txt .
 RUN pip install --no-cache-dir -r requirements-treino.txt
 
-COPY config.yaml rotina.yaml ./
+COPY config.yaml rotina.yaml params.yaml ./
 COPY coleta ./coleta
 COPY ia ./ia
 COPY servidor ./servidor
 
-# data/ e modelo/ entram como volumes (veja docker-compose.yml): os dados e o resultado ficam no seu computador.
-ENTRYPOINT ["python", "-m", "ia.treinar"]
-CMD ["--csv", "data/raw/leituras.csv", "--saida", "modelo"]
+# data/, modelo/ e reports/ entram como volumes (veja docker-compose.yml): dados e resultado ficam no seu computador.
+CMD ["sh", "-c", "python -m coleta.preparar && python -m ia.experimentos"]

@@ -1,7 +1,7 @@
-# Dois serviços independentes:
-#   docker compose run --rm treino                 -> treina com data/raw/leituras.csv e grava em modelo/
-#   docker compose run --rm treino --passos 4000   -> mesmos dados, treino mais longo
-#   docker compose up --build servidor             -> site + IA em http://localhost:8000
+# Três serviços:
+#   docker compose --profile treino up -d mlflow     -> painel dos experimentos em http://localhost:5000
+#   docker compose --profile treino run --rm treino  -> preparar dados + 3 experimentos (registrados no MLflow)
+#   docker compose up --build servidor               -> site + IA em http://localhost:8000
 services:
   servidor:
     build:
@@ -16,11 +16,27 @@ services:
       - ./modelo:/app/modelo:ro
     restart: unless-stopped
 
+  mlflow:
+    profiles: ["treino"]
+    build:
+      context: .
+      dockerfile: Dockerfile.mlflow
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./mlops:/mlflow        # banco do MLflow + artefatos dos experimentos, no seu computador
+    restart: unless-stopped
+
   treino:
     profiles: ["treino"]
     build:
       context: .
       dockerfile: Dockerfile.treino
+    depends_on:
+      - mlflow
+    environment:
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
     volumes:
       - ./data:/app/data
       - ./modelo:/app/modelo
+      - ./reports:/app/reports
