@@ -1,0 +1,5 @@
+nome,run_id,status,inicio_utc,lr,passos,dataset,melhor_perda_validacao,perda_teste,intencao_geracao,ficha_exata,artefatos
+lr_1e-2,cd0bb6b42f8242c183b8e1003058d75a,FINISHED,2026-11-28T17:12:00+00:00,0.01,2000,aura-quarto-v20261128,0.1727,,,,
+lr_3e-3,b5b8c9d2bcc5403ebfb78948a955a243,FINISHED,2026-11-28T17:25:46+00:00,0.003,2000,aura-quarto-v20261128,0.1707,,,,
+lr_1e-3,790e591fffb54aa19e252552bf7e40cf,FINISHED,2026-11-28T17:39:11+00:00,0.001,2000,aura-quarto-v20261128,0.1915,,,,
+lr_3e-3-teste,40b1339773e6464ab9a1176dbbb39aba,FINISHED,2026-11-28T17:53:46+00:00,,,,0.1707,0.1825,0.9667,0.88,config.json curvas.png erros.md experimentos.md manifest.json metricas.json

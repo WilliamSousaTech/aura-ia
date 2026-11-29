@@ -1,0 +1,253 @@
+{
+ "experimento": "aura-transformer",
+ "runs": [
+  {
+   "run_id": "cd0bb6b42f8242c183b8e1003058d75a",
+   "nome": "lr_1e-2",
+   "status": "FINISHED",
+   "inicio_utc": "2026-11-28T17:12:00+00:00",
+   "parametros": {
+    "passos": "2000",
+    "lote": "64",
+    "semente": "42",
+    "n_embd": "64",
+    "n_layer": "3",
+    "n_head": "4",
+    "dropout": "0.1",
+    "lr": "0.01",
+    "dataset": "aura-quarto-v20261128",
+    "dados_sha256": "c4db917be262b042",
+    "exemplos_treino": "9000"
+   },
+   "metricas": {
+    "passo": 2000.0,
+    "perda_treino": 0.1816,
+    "perda_validacao": 0.1727,
+    "segundos": 818.2,
+    "melhor_perda_validacao": 0.1727
+   },
+   "tags": {},
+   "curva_validacao": [
+    {
+     "passo": 200,
+     "valor": 0.4056
+    },
+    {
+     "passo": 400,
+     "valor": 0.2751
+    },
+    {
+     "passo": 600,
+     "valor": 0.2352
+    },
+    {
+     "passo": 800,
+     "valor": 0.2149
+    },
+    {
+     "passo": 1000,
+     "valor": 0.2036
+    },
+    {
+     "passo": 1200,
+     "valor": 0.1963
+    },
+    {
+     "passo": 1400,
+     "valor": 0.1862
+    },
+    {
+     "passo": 1600,
+     "valor": 0.1815
+    },
+    {
+     "passo": 1800,
+     "valor": 0.1769
+    },
+    {
+     "passo": 2000,
+     "valor": 0.1727
+    }
+   ],
+   "artefatos": []
+  },
+  {
+   "run_id": "b5b8c9d2bcc5403ebfb78948a955a243",
+   "nome": "lr_3e-3",
+   "status": "FINISHED",
+   "inicio_utc": "2026-11-28T17:25:46+00:00",
+   "parametros": {
+    "passos": "2000",
+    "lote": "64",
+    "semente": "42",
+    "n_embd": "64",
+    "n_layer": "3",
+    "n_head": "4",
+    "dropout": "0.1",
+    "lr": "0.003",
+    "dataset": "aura-quarto-v20261128",
+    "dados_sha256": "c4db917be262b042",
+    "exemplos_treino": "9000"
+   },
+   "metricas": {
+    "passo": 2000.0,
+    "perda_treino": 0.1836,
+    "perda_validacao": 0.1707,
+    "segundos": 804.0,
+    "melhor_perda_validacao": 0.1707
+   },
+   "tags": {},
+   "curva_validacao": [
+    {
+     "passo": 200,
+     "valor": 0.5854
+    },
+    {
+     "passo": 400,
+     "valor": 0.3036
+    },
+    {
+     "passo": 600,
+     "valor": 0.2487
+    },
+    {
+     "passo": 800,
+     "valor": 0.2238
+    },
+    {
+     "passo": 1000,
+     "valor": 0.2051
+    },
+    {
+     "passo": 1200,
+     "valor": 0.194
+    },
+    {
+     "passo": 1400,
+     "valor": 0.1832
+    },
+    {
+     "passo": 1600,
+     "valor": 0.1769
+    },
+    {
+     "passo": 1800,
+     "valor": 0.1718
+    },
+    {
+     "passo": 2000,
+     "valor": 0.1707
+    }
+   ],
+   "artefatos": []
+  },
+  {
+   "run_id": "790e591fffb54aa19e252552bf7e40cf",
+   "nome": "lr_1e-3",
+   "status": "FINISHED",
+   "inicio_utc": "2026-11-28T17:39:11+00:00",
+   "parametros": {
+    "passos": "2000",
+    "lote": "64",
+    "semente": "42",
+    "n_embd": "64",
+    "n_layer": "3",
+    "n_head": "4",
+    "dropout": "0.1",
+    "lr": "0.001",
+    "dataset": "aura-quarto-v20261128",
+    "dados_sha256": "c4db917be262b042",
+    "exemplos_treino": "9000"
+   },
+   "metricas": {
+    "passo": 2000.0,
+    "perda_treino": 0.215,
+    "perda_validacao": 0.1915,
+    "segundos": 831.7,
+    "melhor_perda_validacao": 0.1915
+   },
+   "tags": {},
+   "curva_validacao": [
+    {
+     "passo": 200,
+     "valor": 1.468
+    },
+    {
+     "passo": 400,
+     "valor": 0.5799
+    },
+    {
+     "passo": 600,
+     "valor": 0.3501
+    },
+    {
+     "passo": 800,
+     "valor": 0.2726
+    },
+    {
+     "passo": 1000,
+     "valor": 0.2411
+    },
+    {
+     "passo": 1200,
+     "valor": 0.2195
+    },
+    {
+     "passo": 1400,
+     "valor": 0.209
+    },
+    {
+     "passo": 1600,
+     "valor": 0.1993
+    },
+    {
+     "passo": 1800,
+     "valor": 0.1948
+    },
+    {
+     "passo": 2000,
+     "valor": 0.1915
+    }
+   ],
+   "artefatos": []
+  },
+  {
+   "run_id": "40b1339773e6464ab9a1176dbbb39aba",
+   "nome": "lr_3e-3-teste",
+   "status": "FINISHED",
+   "inicio_utc": "2026-11-28T17:53:46+00:00",
+   "parametros": {
+    "escolhido": "lr_3e-3",
+    "run_treino": "b5b8c9d2bcc5403ebfb78948a955a243"
+   },
+   "metricas": {
+    "perda_teste": 0.1825,
+    "perplexidade_teste": 1.2,
+    "melhor_perda_validacao": 0.1707,
+    "intencao_geracao": 0.9667,
+    "atividade": 0.9901,
+    "baseline_intencao_palavras_chave": 0.3448,
+    "baseline_atividade_rotina": 0.3333,
+    "terminou_sozinho": 1.0,
+    "respostas_distintas": 0.8667,
+    "ficha_exata": 0.88,
+    "perguntas_reais": 1.0,
+    "fora_do_assunto": 0.85,
+    "parametros": 276160.0
+   },
+   "tags": {
+    "fase": "teste_reservado",
+    "escolhido": "lr_3e-3"
+   },
+   "curva_validacao": [],
+   "artefatos": [
+    "config.json",
+    "curvas.png",
+    "erros.md",
+    "experimentos.md",
+    "manifest.json",
+    "metricas.json"
+   ]
+  }
+ ]
+}
