@@ -1,0 +1,26 @@
+# Dois serviços independentes:
+#   docker compose run --rm treino                 -> treina com data/raw/leituras.csv e grava em modelo/
+#   docker compose run --rm treino --passos 4000   -> mesmos dados, treino mais longo
+#   docker compose up --build servidor             -> site + IA em http://localhost:8000
+services:
+  servidor:
+    build:
+      context: .
+      dockerfile: Dockerfile.servidor
+    env_file:
+      - path: .env
+        required: false      # sem .env o servidor sobe, mas responde 503 até você definir a senha
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./modelo:/app/modelo:ro
+    restart: unless-stopped
+
+  treino:
+    profiles: ["treino"]
+    build:
+      context: .
+      dockerfile: Dockerfile.treino
+    volumes:
+      - ./data:/app/data
+      - ./modelo:/app/modelo
