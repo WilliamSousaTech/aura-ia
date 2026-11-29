@@ -546,3 +546,93 @@ def test_historico_funciona_sem_leitura():
 def test_saudacao_ensina_o_que_perguntar():
     t = txt("oi")
     assert t.startswith("Oi!") and "está calor?" in t and "o que devo fazer agora?" in t
+
+
+def test_desconhecida_lista_o_que_sabe():
+    t = txt("conte uma piada")
+    assert t.startswith("Não entendi") and all(p in t for p in ("temperatura", "umidade", "luz", "rotina"))
+
+
+def test_vazio_pede_pergunta():
+    assert txt("") == 'Digite ou fale uma pergunta, por exemplo: "está calor?".'
+
+
+# ======================================================================================
+# Contrato, incerteza e segurança
+# ======================================================================================
+def test_contrato_da_saida():
+    saida = resp("Está calor?")
+    assert set(saida) == {"resposta", "origem_resposta", "incerteza", "intencao"}
+    assert saida["origem_resposta"] == "provisorio"
+    assert all(isinstance(saida[c], str) and saida[c] for c in saida)
+    json.dumps(saida, allow_nan=False)
+
+
+@pytest.mark.parametrize("pergunta", ["Está calor?", "Qual a umidade?", "Está escuro?", "Como está o ambiente?", "O que devo fazer agora?"])
+def test_incerteza_do_sensor_acompanha_respostas_com_numeros(pergunta):
+    inc = resp(pergunta)["incerteza"]
+    assert inc == "Resposta por regras, não pelo modelo treinado. DHT11: erro típico de ±2 °C e ±5 % de umidade."
+
+
+@pytest.mark.parametrize("pergunta", ["Qual a próxima atividade?", "resumo do dia", "oi", "blablabla", ""])
+def test_incerteza_sem_sensor_e_so_o_aviso_de_regras(pergunta):
+    assert resp(pergunta)["incerteza"] == "Resposta por regras, não pelo modelo treinado."
+
+
+def test_conselho_sem_leitura_nao_cita_o_sensor():
+    assert "DHT11" not in resp("O que devo fazer agora?", leitura=None)["incerteza"]
+
+
+def test_deterministico():
+    e = est(temp=33.0, umid=25.0, ldr=100, agora=em(13, 20))
+    primeira = [rr.responder(p, e, CFG) for p in ("calor", "o que devo fazer", "ambiente", "rotina")]
+    segunda = [rr.responder(p, e, CFG) for p in ("calor", "o que devo fazer", "ambiente", "rotina")]
+    assert primeira == segunda
+
+
+def test_nao_altera_as_entradas():
+    e, cfg = est(temp=33.0, agora=em(13, 20)), copy.deepcopy(CFG)
+    antes_e, antes_cfg = copy.deepcopy(e), copy.deepcopy(cfg)
+    for p in ("calor", "o que devo fazer", "ambiente", "rotina", "umidade", "luz"):
+        rr.responder(p, e, cfg)
+    assert e == antes_e and cfg == antes_cfg
+
+
+@pytest.mark.parametrize("pergunta", [
+    "calor <script>alert(1)</script>", "calor {{7*7}} ${jndi:ldap://x}", "calor '; DROP TABLE x;--",
+    "calor ‮⁦texto", "calor %s %d {0}",
+])
+def test_a_pergunta_nunca_volta_na_resposta(pergunta):
+    saida = resp(pergunta)
+    assert saida["intencao"] == "temperatura"
+    corpo = saida["resposta"] + saida["incerteza"]
+    for pedaco in ("script", "alert", "jndi", "DROP", "7*7", "{0}", "%s", "‮"):
+        assert pedaco not in corpo
+
+
+def test_pergunta_gigante_nao_trava_nem_volta():
+    saida = resp("calor " + "ab" * 50_000)
+    assert saida["intencao"] == "temperatura" and len(saida["resposta"]) < 400
+
+
+# ======================================================================================
+# Coerência com coleta/regras.py
+# ======================================================================================
+@pytest.mark.parametrize("temp_cat", [None, *regras.TEMP_NOMES])
+@pytest.mark.parametrize("umid_cat", [None, *regras.UMID_NOMES])
+@pytest.mark.parametrize("luz_cat", [None, *regras.LUZ_NOMES])
+def test_acoes_incluem_as_de_regras_sem_repetir(temp_cat, umid_cat, luz_cat):
+    acoes = rr._acoes(temp_cat, umid_cat, luz_cat)
+    assert len(acoes) == len(set(acoes))
+    de_regras = regras.acoes_recomendadas(temp_cat or "amena", umid_cat or "confortavel", luz_cat or "media")
+    esperadas = {parte for item in de_regras for parte in item.split(" e ")}
+    assert esperadas <= set(acoes)
+    if temp_cat in ("quente", "muito_quente"):
+        assert "beber água" in acoes
+    assert all(" e " not in a for a in acoes)    # o "e" da frase só junta itens
+
+
+def test_calor_sempre_sugere_agua():
+    for temp in (26.0, 30.9, 31.0, 40.0):
+        assert "beber água" in txt("calor", temp=temp)
+    assert "beber água" not in txt("calor", temp=25.9)
