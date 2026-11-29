@@ -122,3 +122,9 @@ def test_vocabulario_recusa_repetidos_e_sem_especiais():
         vb.Vocabulario(list(vb.ESPECIAIS) + ["a", "a"])
     with pytest.raises(ValueError):
         vb.Vocabulario(["a", "b"])
+
+
+def test_nomes_proprios_voltam_com_maiuscula():
+    from ia import texto as tx
+    t = tx.juntar_resposta(tx.tokens_resposta("Eu sou a Aura. Para isso, vale pesquisar no Google."))
+    assert t == "Eu sou a Aura. Para isso, vale pesquisar no Google."

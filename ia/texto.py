@@ -18,8 +18,21 @@ from ia.contexto import MARCADORES
 
 MAX_TOKENS_USUARIO = 12        # o que passar disso é cortado (o contexto do modelo é curto)
 PONTUACAO = (",", ".", "!", "?", ":")
-_SIGLAS = {"esp32": "ESP32", "dht11": "DHT11", "ldr": "LDR", "wi-fi": "Wi-Fi"}
-_RE_RESPOSTA = re.compile(r"<temp>|<umid>|[a-zà-ÿ0-9]+(?:-[a-zà-ÿ0-9]+)*|[,.!?:]")
+_SIGLAS = {"esp32": "ESP32", "dht11": "DHT11", "ldr": "LDR", "wi-fi": "Wi-Fi",
+           "aura": "Aura", "google": "Google", "mlops": "MLOps"}          # siglas e nomes próprios
+_RE_MARCADOR = re.compile("|".join(re.escape(m) for m in MARCADORES))
+_RE_RESPOSTA = re.compile("|".join(re.escape(m) for m in MARCADORES) + r"|[a-zà-ÿ0-9]+(?:-[a-zà-ÿ0-9]+)*|[,.!?:]")
+PERGUNTA = "?"                 # único sinal que sobra do que a pessoa escreve: separa pergunta de relato
+DESCONHECIDA = "<unk>"        # o mesmo token especial de ia/vocab.py: palavra que o treino nunca viu
+# Palavras "vazias": não dizem o assunto. Ficam fora da conta de palavras desconhecidas e nunca são mascaradas.
+PALAVRAS_VAZIAS = frozenset({"o", "a", "os", "as", "um", "uma", "e", "de", "do", "da", "dos", "das", "que", "em", "no",
+                             "na", "nos", "nas", "pra", "para", "por", "com", "me", "eu", "voce", "se", "isso", "esse",
+                             "essa", "foi", "ser", "sobre", "qual", "quem", "como", "porque", PERGUNTA})
+
+
+def palavras_de_assunto(fala):
+    """As palavras da fala que carregam o assunto (sem as vazias e sem o '?')."""
+    return [p for p in fala if p not in PALAVRAS_VAZIAS]
 _RE_USUARIO = re.compile(r"[a-z0-9]+")
 
 
@@ -32,8 +45,11 @@ def normalizar_usuario(texto) -> str:
 
 
 def tokens_usuario(texto, maximo: int = MAX_TOKENS_USUARIO) -> List[str]:
-    """Palavras da pessoa, normalizadas, no máximo `maximo` (as primeiras)."""
-    return normalizar_usuario(texto).split()[:maximo]
+    """Palavras da pessoa, normalizadas, no máximo `maximo` (as primeiras), mais '?' no fim se ela perguntou."""
+    palavras = normalizar_usuario(texto).split()[:maximo]
+    if palavras and isinstance(texto, str) and "?" in texto:
+        palavras.append(PERGUNTA)
+    return palavras
 
 
 def tokens_resposta(texto) -> List[str]:
@@ -65,7 +81,7 @@ def juntar_resposta(tokens: Iterable[str]) -> str:
 
 def marcadores_em(texto: str) -> List[str]:
     """Marcadores `<temp>`/`<umid>` presentes no texto, na ordem em que aparecem."""
-    return [m for m in re.findall(r"<temp>|<umid>", texto or "")]
+    return _RE_MARCADOR.findall(texto or "")
 
 
 def marcadores_sem_valor(texto: str, valores: Dict[str, str]) -> List[str]:
