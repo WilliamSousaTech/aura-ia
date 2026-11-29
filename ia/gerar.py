@@ -10,7 +10,7 @@ Quem usa entrega uma função `logits_fn(ids) -> vetor de notas da PRÓXIMA pala
 
 Travas de segurança na escrita (não mudam o que o modelo aprendeu, só impedem saídas impossíveis):
   - tokens estruturais (contexto, intenção, atividade, `<bos>`...) nunca saem no meio da resposta;
-  - `<temp>` e `<umid>` só podem sair se existir valor medido para eles (`valores_disponiveis`).
+  - os marcadores (`<temp>`, `<umid>`, `<prox>`, `<tempo>`) só podem sair se existir valor para eles.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from ia import contexto as c
 from ia import sequencia as sq
 from ia.vocab import Vocabulario
 
-TEMPERATURA_PADRAO = 0.6
+TEMPERATURA_PADRAO = 0.8      # 0.6 repetia demais as mesmas frases
 TOP_K_PADRAO = 8
 
 
@@ -53,7 +53,7 @@ class Gerador:
             raise ValueError("vocabulário sem tokens de atividade")
         fixos = [t for t in vocab.itos if t in ("<pad>", "<unk>", "<bos>", "<usuario>", "<intencao>", "<atividade>",
                                                 "<resposta>") or t in c.TOKENS_CONTEXTO or t in c.INTENCAO_TOKENS
-                 or t.startswith("a_")]
+                 or t.startswith("a_") or t.startswith("r_")]
         self.proibidos_fixos = set(vocab.ids_de(fixos))
         self.id_eos = vocab.stoi["<eos>"]
         self.ids_marcador = {m: vocab.stoi[m] for m in c.MARCADORES}
