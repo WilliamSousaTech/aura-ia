@@ -41,3 +41,44 @@ def tokens_resposta(texto) -> List[str]:
     if not isinstance(texto, str):
         return []
     return _RE_RESPOSTA.findall(texto.lower())
+
+
+def juntar_resposta(tokens: Iterable[str]) -> str:
+    """Tokens -> frase para mostrar: pontuação colada na palavra anterior e maiúscula no início de cada frase."""
+    partes: List[str] = []
+    maiuscula = True
+    for tok in tokens:
+        if tok in PONTUACAO:
+            if partes:
+                partes[-1] += tok
+            else:
+                partes.append(tok)
+            maiuscula = tok in (".", "!", "?")
+            continue
+        palavra = _SIGLAS.get(tok, tok)
+        if maiuscula and palavra not in MARCADORES and palavra[:1].isalpha():
+            palavra = palavra[:1].upper() + palavra[1:]
+        partes.append(palavra)
+        maiuscula = False
+    return " ".join(partes)
+
+
+def marcadores_em(texto: str) -> List[str]:
+    """Marcadores `<temp>`/`<umid>` presentes no texto, na ordem em que aparecem."""
+    return [m for m in re.findall(r"<temp>|<umid>", texto or "")]
+
+
+def marcadores_sem_valor(texto: str, valores: Dict[str, str]) -> List[str]:
+    """Marcadores do texto para os quais NÃO há valor medido (se não for vazio, não dá para mostrar a resposta)."""
+    return [m for m in marcadores_em(texto) if m not in valores]
+
+
+def substituir_marcadores(texto: str, valores: Dict[str, str]) -> str:
+    """Troca cada marcador pelo valor real. Marcador sem valor levanta KeyError (nunca mostramos '<umid>')."""
+    faltando = marcadores_sem_valor(texto, valores)
+    if faltando:
+        raise KeyError(faltando[0])
+    for marcador in MARCADORES:
+        if marcador in valores:
+            texto = texto.replace(marcador, valores[marcador])
+    return texto
