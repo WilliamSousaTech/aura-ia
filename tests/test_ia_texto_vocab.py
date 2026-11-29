@@ -115,3 +115,10 @@ def test_carregar_formato_invalido(tmp_path, conteudo):
     (tmp_path / "v.json").write_text(conteudo, encoding="utf-8")
     with pytest.raises(ValueError):
         vb.Vocabulario.carregar(tmp_path / "v.json")
+
+
+def test_vocabulario_recusa_repetidos_e_sem_especiais():
+    with pytest.raises(ValueError):
+        vb.Vocabulario(list(vb.ESPECIAIS) + ["a", "a"])
+    with pytest.raises(ValueError):
+        vb.Vocabulario(["a", "b"])
