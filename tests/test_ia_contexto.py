@@ -17,7 +17,7 @@ def test_constantes_iguais_as_do_servidor():
 
 
 def test_quantidade_de_tokens_de_contexto_e_sem_repeticao():
-    assert len(c.TOKENS_CONTEXTO) == 7 + 24 + 3 + 4 + 4 + 4
+    assert len(c.TOKENS_CONTEXTO) == 7 + 24 + 4 + 1 + 3 + 4 + 4 + 4
     assert len(set(c.TOKENS_CONTEXTO)) == len(c.TOKENS_CONTEXTO)
 
 
@@ -31,7 +31,7 @@ def test_estado_do_sensor(idade, esperado):
 
 def test_construir_leitura_normal():
     x = c.construir(2, 10, 30, 29.44, 40.2, 2000, CFG)
-    assert x.tokens == ("d_qua", "h10", "s_ok", "t_quente", "u_confortavel", "l_media")
+    assert x.tokens == ("d_qua", "h10", "p_manha", "r_nenhum", "s_ok", "t_quente", "u_confortavel", "l_media")
     assert x.valores == {"<temp>": "29,4", "<umid>": "40,2"}
     assert (x.temp_cat, x.umid_cat, x.luz_cat) == ("quente", "confortavel", "media")
 
@@ -59,7 +59,7 @@ def test_luz_invertida_usa_4095_menos_ldr():
 
 def test_sem_leitura_tudo_vira_nd_e_nao_ha_valores():
     x = c.construir(6, 23, None, 30, 40, 2000, CFG)
-    assert x.tokens == ("d_dom", "h23", "s_nd", "t_nd", "u_nd", "l_nd")
+    assert x.tokens == ("d_dom", "h23", "p_noite", "r_nenhum", "s_nd", "t_nd", "u_nd", "l_nd")
     assert x.valores == {}
     assert x.temp is None and x.umid is None
 
@@ -76,7 +76,7 @@ def test_leitura_velha_mantem_numeros_mas_marca_s_velha():
 
 def test_sensor_com_falha_parcial_so_zera_a_variavel():
     x = c.construir(1, 5, 10, None, 40, float("nan"), CFG)
-    assert x.tokens[3:] == ("t_nd", "u_confortavel", "l_nd")
+    assert x.tokens[5:] == ("t_nd", "u_confortavel", "l_nd")
     assert x.valores == {"<umid>": "40,0"}
 
 
@@ -113,7 +113,7 @@ def _estado(leitura, dia="qua", hora="10:07"):
 def test_contexto_de_estado_com_leitura():
     est = _estado({"ha_segundos": 20, "temp_c": 24.0, "umid_pct": 28.0, "ldr": 3000})
     x = c.contexto_de_estado(est, CFG)
-    assert x.tokens == ("d_qua", "h10", "s_ok", "t_amena", "u_seca", "l_alta")
+    assert x.tokens == ("d_qua", "h10", "p_manha", "r_nenhum", "s_ok", "t_amena", "u_seca", "l_alta")
 
 
 def test_contexto_de_estado_sem_leitura():
@@ -140,3 +140,33 @@ def test_tokens_de_intencao_e_atividade():
 @pytest.mark.parametrize("v, texto", [(29.44, "29,4"), (40.0, "40,0"), (0.05, "0,1"), (-3.2, "-3,2")])
 def test_formatar_valor(v, texto):
     assert c.formatar_valor(v) == texto
+
+
+@pytest.mark.parametrize("hora, periodo", [(0, "madrugada"), (5, "madrugada"), (6, "manha"), (11, "manha"),
+                                            (12, "tarde"), (17, "tarde"), (18, "noite"), (23, "noite")])
+def test_periodo_do_dia(hora, periodo):
+    assert c.periodo_de_hora(hora) == periodo
+    assert c.construir(0, hora, None, None, None, None, CFG).tokens[2] == f"p_{periodo}"
+
+
+@pytest.mark.parametrize("minutos, texto", [(0, "0 min"), (45, "45 min"), (60, "1 h"), (113, "1 h 53 min"),
+                                             (120, "2 h"), (-5, "0 min")])
+def test_formatar_minutos(minutos, texto):
+    assert c.formatar_minutos(minutos) == texto
+
+
+def test_aviso_e_proxima_atividade_entram_no_contexto():
+    x = c.construir(3, 18, 10, 36.9, 27.0, 300, CFG, aviso="compromisso", prox="academia", prox_min=113)
+    assert x.tokens[3] == "r_compromisso" and x.aviso == "compromisso"
+    assert x.valores["<prox>"] == "academia" and x.valores["<tempo>"] == "1 h 53 min"
+
+
+def test_contexto_de_estado_respeita_aviso_e_proxima():
+    estado = {"leitura": {"ha_segundos": 40, "temp_c": 36.9, "umid_pct": 27, "ldr": 300},
+              "contexto": {"dia_semana": "qui", "hora_local": "18:07", "atividade": "compromisso", "origem": "aviso",
+                           "proxima": "academia", "minutos_ate_proxima": 113}}
+    x = c.contexto_de_estado(estado, CFG)
+    assert x.tokens[:4] == ("d_qui", "h18", "p_noite", "r_compromisso")
+    assert x.valores["<prox>"] == "academia" and x.valores["<tempo>"] == "1 h 53 min"
+    estado["contexto"]["origem"] = "rotina"
+    assert c.contexto_de_estado(estado, CFG).tokens[3] == "r_nenhum"

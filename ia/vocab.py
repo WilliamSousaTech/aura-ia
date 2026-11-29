@@ -71,7 +71,8 @@ def construir_vocabulario(atividades: Iterable[str], palavras_usuario: Iterable[
     """Vocabulário a partir das atividades e das palavras do conjunto de TREINO."""
     atividades = sorted(set(atividades) | {"livre"})
     fixos = (list(ESPECIAIS) + list(c.TOKENS_CONTEXTO) + list(c.INTENCAO_TOKENS)
-             + [c.token_atividade(a) for a in atividades] + list(c.MARCADORES))
+             + [c.token_atividade(a) for a in atividades] + [c.token_relato(a) for a in atividades if a != "livre"]
+             + list(c.MARCADORES))
     ja = set(fixos)
     palavras = sorted((set(palavras_usuario) | set(palavras_resposta)) - ja)
     return Vocabulario(fixos + palavras)

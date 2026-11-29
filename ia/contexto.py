@@ -1,11 +1,14 @@
 """Contexto do modelo: transforma dia, hora e sensores nos tokens que o Transformer lê. Lógica pura.
 
-O modelo NÃO recebe números soltos. Ele recebe 6 tokens de contexto, sempre na mesma ordem:
+O modelo NÃO recebe números soltos. Ele recebe 8 tokens de contexto, sempre na mesma ordem:
 
-    d_qua  h10  s_ok  t_amena  u_confortavel  l_media
-    dia    hora sensor temperatura umidade     luz
+    d_qua  h18  p_noite  r_compromisso  s_ok  t_quente  u_seca  l_baixa
+    dia    hora período  aviso recente  sensor temperatura umidade luz
 
 - `d_*`: dia da semana (7 tokens). `h*`: hora cheia 00..23 (24 tokens).
+- `p_*`: período do dia (madrugada, manhã, tarde, noite), para a saudação e a despedida combinarem com a hora.
+- `r_*`: a atividade que a pessoa AVISOU e que ainda vale (`r_nenhum` se não há aviso). Assim o modelo respeita
+  "estou num compromisso" em vez de repetir só a rotina cadastrada.
 - `s_*`: estado do sensor: `s_ok` (leitura de até 3 min), `s_velha` (até 30 min) ou `s_nd` (sem leitura útil).
 - `t_*`, `u_*`, `l_*`: faixas calculadas com os limites do config.yaml (os mesmos de coleta/regras.py).
   Sem leitura útil elas viram `t_nd`, `u_nd`, `l_nd`: o modelo aprende a dizer "não tenho leitura recente".
@@ -36,14 +39,26 @@ UMID_TOKENS = tuple(f"u_{n}" for n in regras.UMID_NOMES) + ("u_nd",)
 LUZ_TOKENS = tuple(f"l_{n}" for n in regras.LUZ_NOMES) + ("l_nd",)
 
 # O que a pessoa quis dizer. O modelo gera esse token ANTES da atividade e da resposta.
-INTENCOES = ("relato", "saudacao", "umidade", "temperatura", "luz", "ambiente", "conselho", "rotina", "desconhecida")
+# Versão do FORMATO da sequência (contexto + intenções). Mudou -> modelos antigos não servem e o servidor recusa.
+# 1: contexto de 6 tokens, 9 intenções.  2: contexto de 8 tokens (período e aviso), 13 intenções, <prox>/<tempo>.
+VERSAO_FORMATO = 2
+
+INTENCOES = ("relato", "saudacao", "umidade", "temperatura", "luz", "ambiente", "conselho", "rotina", "agenda",
+             "outro_momento", "comentario", "ajuda", "desconhecida")
 INTENCAO_TOKENS = tuple(f"i_{i}" for i in INTENCOES)
+
+PERIODOS = ("madrugada", "manha", "tarde", "noite")
+PERIODO_TOKENS = tuple(f"p_{p}" for p in PERIODOS)
+RELATO_NENHUM = "r_nenhum"
 
 MARCADOR_TEMP = "<temp>"
 MARCADOR_UMID = "<umid>"
-MARCADORES = (MARCADOR_TEMP, MARCADOR_UMID)
+MARCADOR_PROX = "<prox>"      # nome da próxima atividade da rotina (o servidor preenche)
+MARCADOR_TEMPO = "<tempo>"    # quanto falta para ela, ex.: "1 h 53 min" (o servidor preenche)
+MARCADORES = (MARCADOR_TEMP, MARCADOR_UMID, MARCADOR_PROX, MARCADOR_TEMPO)
 
-TOKENS_CONTEXTO = DIA_TOKENS + HORA_TOKENS + SENSOR_TOKENS + TEMP_TOKENS + UMID_TOKENS + LUZ_TOKENS
+TOKENS_CONTEXTO = (DIA_TOKENS + HORA_TOKENS + PERIODO_TOKENS + (RELATO_NENHUM,) + SENSOR_TOKENS + TEMP_TOKENS
+                   + UMID_TOKENS + LUZ_TOKENS)
 
 
 def token_atividade(slug: str) -> str:
@@ -54,6 +69,24 @@ def slug_da_atividade(token: str) -> str:
     if not token.startswith("a_"):
         raise ValueError(f"token de atividade inválido: {token!r}")
     return token[2:]
+
+
+def token_relato(slug: Optional[str]) -> str:
+    """'r_compromisso' para um aviso válido; 'r_nenhum' sem aviso."""
+    return f"r_{slug}" if slug else RELATO_NENHUM
+
+
+def periodo_de_hora(hora: int) -> str:
+    """0-5 madrugada, 6-11 manha, 12-17 tarde, 18-23 noite."""
+    return "madrugada" if hora < 6 else "manha" if hora < 12 else "tarde" if hora < 18 else "noite"
+
+
+def formatar_minutos(minutos: int) -> str:
+    """113 -> '1 h 53 min'; 45 -> '45 min'; 120 -> '2 h'."""
+    h, m = divmod(max(0, int(minutos)), 60)
+    if h and m:
+        return f"{h} h {m} min"
+    return f"{h} h" if h else f"{m} min"
 
 
 def token_intencao(nome: str) -> str:
@@ -85,7 +118,7 @@ def estado_do_sensor(idade_s) -> str:
 
 @dataclass(frozen=True)
 class Contexto:
-    tokens: Tuple[str, ...]            # os 6 tokens que o modelo lê
+    tokens: Tuple[str, ...]            # os 8 tokens que o modelo lê
     dia: int                           # 0 = seg ... 6 = dom
     hora: int                          # 0..23
     sensor: str                        # s_ok | s_velha | s_nd
@@ -94,6 +127,9 @@ class Contexto:
     luz_cat: Optional[str] = None
     temp: Optional[float] = None       # valor real: NÃO entra no modelo, só nos marcadores
     umid: Optional[float] = None
+    aviso: Optional[str] = None        # atividade avisada pela pessoa e ainda válida
+    prox: Optional[str] = None         # nome da próxima atividade (texto para mostrar)
+    prox_min: Optional[int] = None     # minutos até ela
 
     @property
     def valores(self) -> Dict[str, str]:
@@ -103,10 +139,14 @@ class Contexto:
             saida[MARCADOR_TEMP] = formatar_valor(self.temp)
         if self.umid is not None:
             saida[MARCADOR_UMID] = formatar_valor(self.umid)
+        if self.prox and self.prox_min is not None:
+            saida[MARCADOR_PROX] = self.prox
+            saida[MARCADOR_TEMPO] = formatar_minutos(self.prox_min)
         return saida
 
 
-def construir(dia: int, hora: int, idade_s, temp, umid, ldr, cfg: dict) -> Contexto:
+def construir(dia: int, hora: int, idade_s, temp, umid, ldr, cfg: dict, aviso: Optional[str] = None,
+              prox: Optional[str] = None, prox_min: Optional[int] = None) -> Contexto:
     """Monta o contexto. `idade_s=None` ou muito alta = sem leitura útil (tudo vira *_nd)."""
     if isinstance(dia, bool) or not isinstance(dia, int) or not 0 <= dia <= 6:
         raise ValueError(f"dia inválido: {dia!r} (0 = seg ... 6 = dom)")
@@ -125,18 +165,26 @@ def construir(dia: int, hora: int, idade_s, temp, umid, ldr, cfg: dict) -> Conte
             luz = 4095 - l if cfg["luz"].get("invertido", False) else l
             luz_cat = regras.categorizar(luz, cfg["luz"]["limites"], regras.LUZ_NOMES)
     tokens = (
-        DIA_TOKENS[dia], HORA_TOKENS[hora], sensor,
+        DIA_TOKENS[dia], HORA_TOKENS[hora], f"p_{periodo_de_hora(hora)}", token_relato(aviso), sensor,
         f"t_{temp_cat}" if temp_cat else "t_nd",
         f"u_{umid_cat}" if umid_cat else "u_nd",
         f"l_{luz_cat}" if luz_cat else "l_nd",
     )
-    return Contexto(tokens, dia, hora, sensor, temp_cat, umid_cat, luz_cat, t, u)
+    return Contexto(tokens, dia, hora, sensor, temp_cat, umid_cat, luz_cat, t, u, aviso or None, prox or None,
+                    prox_min if isinstance(prox_min, int) and not isinstance(prox_min, bool) else None)
 
 
-def contexto_de_leitura(ts_utc: int, temp, umid, ldr, cfg: dict, idade_s=0) -> Contexto:
+def contexto_de_leitura(ts_utc: int, temp, umid, ldr, cfg: dict, idade_s=0, aviso: Optional[str] = None,
+                        prox: Optional[str] = None, prox_min: Optional[int] = None) -> Contexto:
     """Contexto de uma leitura do CSV (ts em UTC; dia e hora são convertidos para UTC-3)."""
     local = datetime.fromtimestamp(ts_utc, tz=ro.FUSO_LOCAL)
-    return construir(local.weekday(), local.hour, idade_s, temp, umid, ldr, cfg)
+    return construir(local.weekday(), local.hour, idade_s, temp, umid, ldr, cfg, aviso, prox, prox_min)
+
+
+def nomear(slug: str) -> str:
+    """Nome para mostrar de uma atividade ('academia' -> 'academia', 'almoco_livre' -> 'almoço e tempo livre')."""
+    from servidor import respostas_regras as rr     # import tardio: evita ciclo ia <-> servidor
+    return rr.nome_atividade(slug)
 
 
 def contexto_de_estado(estado, cfg: dict) -> Contexto:
@@ -152,8 +200,12 @@ def contexto_de_estado(estado, cfg: dict) -> Contexto:
         hora = int(str(hora_txt).split(":")[0])
     except (ValueError, IndexError):
         raise ValueError(f"hora_local inválida: {hora_txt!r}") from None
+    aviso = ctx.get("atividade") if ctx.get("origem") == ro.ORIGEM_AVISO else None
+    prox_slug, prox_min = ctx.get("proxima"), ctx.get("minutos_ate_proxima")
+    prox = nomear(prox_slug) if isinstance(prox_slug, str) and prox_slug else None
+    extra = dict(aviso=aviso if isinstance(aviso, str) else None, prox=prox, prox_min=prox_min)
     leitura = estado.get("leitura")
     if not isinstance(leitura, dict):
-        return construir(DIAS.index(dia_txt), hora, None, None, None, None, cfg)
+        return construir(DIAS.index(dia_txt), hora, None, None, None, None, cfg, **extra)
     return construir(DIAS.index(dia_txt), hora, leitura.get("ha_segundos"), leitura.get("temp_c"),
-                     leitura.get("umid_pct"), leitura.get("ldr"), cfg)
+                     leitura.get("umid_pct"), leitura.get("ldr"), cfg, **extra)
