@@ -477,3 +477,72 @@ def test_leitura_muito_velha_nao_da_numero():
     assert saida["resposta"] == ("A última leitura é de há 1 hora e 6 minutos, então não dá para dizer como está agora. "
                                  "Confira se o ESP32 está ligado e com Wi-Fi.")
     assert "28" not in saida["resposta"] and "DHT11" not in saida["incerteza"]
+
+
+@pytest.mark.parametrize("atras,vale", [(1799, True), (1800, True), (1801, False), (3600, False)])
+def test_fronteira_da_leitura_muito_velha(atras, vale):
+    assert ("28" in txt("Está calor?", temp=28.0, atras=atras)) is vale
+
+
+@pytest.mark.parametrize("atras,aviso", [(0, False), (180, False), (181, True), (600, True), (1800, True)])
+def test_fronteira_do_aviso_de_idade(atras, aviso):
+    assert ("Atenção: esta leitura tem" in txt("Está calor?", atras=atras)) is aviso
+
+
+@pytest.mark.parametrize("pergunta", ["Está calor?", "Qual a umidade?", "Está escuro?", "Como está o ambiente?"])
+def test_aviso_de_idade_em_toda_resposta_com_sensor(pergunta):
+    assert "Atenção: esta leitura tem 5 minutos." in txt(pergunta, atras=300)
+    assert "Atenção" not in txt(pergunta, atras=60)
+
+
+def test_aviso_de_idade_usa_a_unidade_certa():
+    assert "Atenção: esta leitura tem 3 minutos." in txt("Está calor?", atras=181)
+    assert "Atenção: esta leitura tem 30 minutos." in txt("Está calor?", atras=1800)
+
+
+def test_idade_ausente_nao_derruba():
+    e = est()
+    e["leitura"]["ha_segundos"] = None
+    assert "cerca de 27,4 °C" in resp("Está calor?", e)["resposta"]
+
+
+@pytest.mark.parametrize("estranho", [True, "abc", float("nan"), -50])
+def test_idade_estranha_nao_derruba(estranho):
+    e = est()
+    e["leitura"]["ha_segundos"] = estranho
+    assert "cerca de 27,4 °C" in resp("Está calor?", e)["resposta"]
+
+
+def test_leitura_sem_campos_nao_derruba():
+    e = {"leitura": {}, "contexto": None}
+    assert rr.responder("Está calor?", e, CFG)["resposta"] == "O sensor não mandou a temperatura na última leitura."
+    assert rr.responder("Como está o ambiente?", e, CFG)["resposta"] == "O sensor não mandou nenhum valor na última leitura."
+
+
+@pytest.mark.parametrize("ruim", [float("nan"), float("inf"), True, "27", None])
+def test_valor_invalido_do_sensor_vira_falha_de_sensor(ruim):
+    assert txt("Está calor?", temp=ruim) == "O sensor não mandou a temperatura na última leitura."
+
+
+def test_luz_invertida_no_config():
+    cfg = {**CFG, "luz": {"invertido": True, "limites": [1200, 2800]}}
+    e = est(ldr=100, temp=24.0)
+    assert rr.responder("está escuro?", e, cfg)["resposta"] == "Está bem iluminado."   # 4095 - 100 = 3995
+
+
+# ======================================================================================
+# Histórico, saudação, desconhecida, vazio
+# ======================================================================================
+def test_historico_e_honesto_sobre_o_que_nao_sabe():
+    saida = resp("Isso é normal para esta hora?")
+    assert "Ainda não sei" in saida["resposta"] and "histórico" in saida["resposta"]
+    assert "DHT11" not in saida["incerteza"]
+
+
+def test_historico_funciona_sem_leitura():
+    assert "Ainda não sei" in resp("resumo do dia", leitura=None)["resposta"]
+
+
+def test_saudacao_ensina_o_que_perguntar():
+    t = txt("oi")
+    assert t.startswith("Oi!") and "está calor?" in t and "o que devo fazer agora?" in t
