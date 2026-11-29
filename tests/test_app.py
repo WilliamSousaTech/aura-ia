@@ -524,3 +524,87 @@ def test_rotina_com_problema_da_503(monkeypatch, tmp_path):
 # ======================================================================================
 def perguntar(c, texto, headers=AUTH, **kw):
     return c.post("/perguntar", headers=headers, content=json.dumps({"texto": texto}).encode(), **kw)
+
+
+def test_pergunta_de_temperatura():
+    c, banco = montar()
+    banco.poe_leitura(temp=28.0, umid=52.0, ldr=2000)
+    r = perguntar(c, "Está calor?")
+    assert r.status_code == 200
+    assert corpo_json(r) == {
+        "resposta": "A temperatura está em cerca de 28 °C, quente. Vale ventilar o ambiente e beber água.",
+        "origem_resposta": "provisorio",
+        "incerteza": "Resposta por regras, não pelo modelo treinado. DHT11: erro típico de ±2 °C e ±5 % de umidade.",
+        "intencao": "temperatura",
+    }
+
+
+def test_pergunta_sem_leitura_nao_inventa_numero():
+    c, _ = montar()
+    r = perguntar(c, "Está calor?")
+    assert r.status_code == 200 and r.json()["resposta"].startswith("Ainda não chegou nenhuma leitura")
+
+
+def test_pergunta_de_rotina_enxerga_o_aviso_do_usuario():
+    c, banco = montar()
+    banco.poe_aviso(120, "academia")
+    assert "Você avisou que está em academia." in perguntar(c, "Qual a próxima atividade?").json()["resposta"]
+
+
+def test_responder_injetado_recebe_texto_estado_e_config():
+    vistos = []
+
+    def meu(texto, estado, cfg):
+        vistos.append((texto, estado, cfg))
+        return {"resposta": "oi do modelo", "origem_resposta": "modelo", "incerteza": "teste", "intencao": "x"}
+    c, banco = montar(responder=meu)
+    banco.poe_leitura()
+    r = perguntar(c, "  Olá?  ")
+    assert corpo_json(r) == {"resposta": "oi do modelo", "origem_resposta": "modelo", "incerteza": "teste", "intencao": "x"}
+    texto, estado, cfg = vistos[0]
+    assert texto == "  Olá?  " and cfg is CFG and set(estado) == {"leitura", "contexto", "linha_do_dia", "atividades", "aviso"}
+    assert estado["leitura"]["temp_c"] == 27.4
+
+
+def test_bloqueante_roda_fora_do_laco_de_eventos():
+    nomes = []
+
+    def meu(texto, estado, cfg):
+        nomes.append(threading.current_thread().name)
+        return {"resposta": "ok", "origem_resposta": "provisorio", "incerteza": "", "intencao": "x"}
+    c, _ = montar(responder=meu)
+    perguntar(c, "oi")
+    assert nomes and nomes[0].startswith("AnyIO worker")
+
+
+@pytest.mark.parametrize("corpo,msg", [
+    (b"", A.M_JSON), (b"nao e json", A.M_JSON), (b"{", A.M_JSON), (b"\xff\xfe\xfd", A.M_JSON),
+    (b"[" * 8000, A.M_JSON),                                          # aninhamento profundo demais
+    (b"[]", A.M_SEM_TEXTO), (b'"calor"', A.M_SEM_TEXTO), (b"5", A.M_SEM_TEXTO), (b"null", A.M_SEM_TEXTO),
+    (b"{}", A.M_SEM_TEXTO), (b'{"pergunta": "calor"}', A.M_SEM_TEXTO), (b'{"texto": 5}', A.M_SEM_TEXTO),
+    (b'{"texto": null}', A.M_SEM_TEXTO), (b'{"texto": ["calor"]}', A.M_SEM_TEXTO), (b'{"texto": NaN}', A.M_SEM_TEXTO),
+    (b'{"texto": ""}', A.M_TEXTO_VAZIO), (b'{"texto": "   \\n\\t "}', A.M_TEXTO_VAZIO),
+    (json.dumps({"texto": "a" * 1001}).encode(), A.M_TEXTO_LONGO),
+])
+def test_pergunta_invalida_da_422_e_nem_chama_o_firebase(corpo, msg):
+    c, banco = montar()
+    r = c.post("/perguntar", headers=AUTH, content=corpo)
+    assert r.status_code == 422 and corpo_json(r) == {"detalhe": msg}
+    assert banco.chamadas == [] and banco.logins == 0
+
+
+@pytest.mark.parametrize("tamanho,aceita", [(1000, True), (1001, False)])
+def test_limite_de_tamanho_da_pergunta(tamanho, aceita):
+    c, _ = montar()
+    r = perguntar(c, "a" * tamanho)
+    assert (r.status_code == 200) is aceita and (aceita or r.json() == {"detalhe": A.M_TEXTO_LONGO})
+
+
+def test_pergunta_com_mil_caracteres_de_dois_bytes_cabe_no_corpo():
+    c, _ = montar()
+    assert perguntar(c, "é" * 1000).status_code == 200      # ~2 KB no fio, abaixo do limite de 8 KB
+
+
+def _com_espacos(total):
+    base = b'{"texto":"calor"}'
+    return base + b" " * (total - len(base))
