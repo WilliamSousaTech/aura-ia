@@ -1,17 +1,44 @@
-# GRAMÁTICA DO TEXTO DE TREINO (editável).
+# GRAMÁTICA DO TEXTO DE TREINO DA AURA (editável).
 #
 # Este arquivo é o "livro" de onde saem os exemplos para ensinar o modelo a falar. O modelo NÃO guarda
 # estas frases: ele vê milhares de combinações delas e aprende a probabilidade da próxima palavra.
-# Para dar a sua voz à IA: acrescente aqui frases suas (cada lista aceita quantas você quiser) e treine de novo.
+# Quanto mais variações aqui, mais variadas ficam as respostas. Para dar a sua voz à Aura: acrescente
+# frases suas (cada lista aceita quantas você quiser) e treine de novo.
 #
 # REGRAS
-#  - Texto entre aspas. Pode usar acento e maiúscula nas respostas (o treino normaliza).
-#  - Em "usuario": escreva como a pessoa digitaria, de preferência sem acento.
-#  - Marcadores: <temp> e <umid> viram o número medido; {esta}, {acoes}, {t}, {u}, {l} são preenchidos pelo gerador.
-#  - Não use <temp>/<umid> onde não há leitura: o gerador só usa as frases com marcador quando o sensor está ok.
+#  - Em "usuario": escreva como a pessoa digitaria, sem acento e em minúsculas.
+#  - Em "resposta": pode usar acento e maiúscula (o treino normaliza).
+#  - Marcadores que o SERVIDOR preenche: <temp> e <umid> (valor medido), <prox> (próxima atividade da rotina)
+#    e <tempo> (quanto falta para ela). {esta}, {acoes} e {partes} são preenchidos pelo gerador.
+#  - "desconhecida_teste" NUNCA entra no treino: serve para medir se a Aura recusa perguntas que nunca viu.
 
 usuario:
-  saudacao: ["oi", "ola", "bom dia", "boa tarde", "boa noite", "e ai", "opa", "eae", "salve", "oi tudo bem", "ola assistente", "oi assistente"]
+  saudacao:
+    - "oi"
+    - "ola"
+    - "bom dia"
+    - "boa tarde"
+    - "boa noite"
+    - "e ai"
+    - "opa"
+    - "eae"
+    - "salve"
+    - "oi tudo bem"
+    - "ola aura"
+    - "oi aura"
+    - "fala aura"
+    - "bom dia aura"
+    - "boa noite aura"
+    - "tudo bem"
+    - "tudo certo"
+    - "oi de novo"
+    - "cheguei"
+    - "oie"
+    - "ola tudo bom"
+    - "hey"
+    - "aura"
+    - "bom dia tudo bem"
+    - "boa tarde aura"
   umidade:
     - "como esta a umidade"
     - "como estar a umidade"
@@ -25,6 +52,24 @@ usuario:
     - "o ar esta seco"
     - "ta seco aqui"
     - "como esta a umidade agora"
+    - "quanto esta a umidade"
+    - "umidade do quarto"
+    - "o ar ta muito seco"
+    - "ta abafado"
+    - "esta umido aqui"
+    - "como ta o ar"
+    - "nivel de umidade"
+    - "me diz a umidade"
+    - "qual a umidade agora"
+    - "a umidade ta boa"
+    - "umidade esta baixa"
+    - "o ar esta umido"
+    - "fala a umidade pra mim"
+    - "quanto de umidade tem"
+    - "porcentagem de umidade"
+    - "como esta o ar do quarto"
+    - "ta seco"
+    - "minha garganta ta seca"
   temperatura:
     - "como esta a temperatura"
     - "qual a temperatura"
@@ -36,6 +81,26 @@ usuario:
     - "que calor"
     - "quantos graus esta"
     - "como ta a temperatura agora"
+    - "quantos graus faz aqui"
+    - "temperatura do quarto"
+    - "ta muito quente"
+    - "esta quente aqui"
+    - "to suando"
+    - "ta frio aqui"
+    - "qual a temperatura agora"
+    - "me fala a temperatura"
+    - "temperatura"
+    - "como esta o calor"
+    - "ta fresco"
+    - "esta abafado e quente"
+    - "quantos graus"
+    - "me diz a temperatura"
+    - "o quarto ta quente"
+    - "graus agora"
+    - "ta um forno aqui"
+    - "esta muito calor"
+    - "faz calor ai"
+    - "a temperatura ta boa"
   luz:
     - "como esta a luz"
     - "esta escuro"
@@ -45,6 +110,20 @@ usuario:
     - "luz"
     - "a luz esta boa"
     - "como esta a iluminacao"
+    - "ta escuro aqui"
+    - "da pra ler com essa luz"
+    - "a luz ta fraca"
+    - "esta muito claro"
+    - "iluminacao do quarto"
+    - "precisa acender a luz"
+    - "como ta a claridade"
+    - "luz agora"
+    - "ta muito escuro"
+    - "a claridade ta boa"
+    - "tem sol entrando"
+    - "luminosidade"
+    - "a luz ta boa pra estudar"
+    - "esta bem iluminado"
   ambiente:
     - "como esta o ambiente"
     - "como esta aqui"
@@ -57,6 +136,23 @@ usuario:
     - "tudo bem por aqui"
     - "e o ambiente"
     - "status"
+    - "como esta o quarto"
+    - "resumo do ambiente"
+    - "como ta tudo aqui"
+    - "me da um resumo"
+    - "o que os sensores dizem"
+    - "como esta o ambiente agora"
+    - "leitura dos sensores"
+    - "ta tudo bem no quarto"
+    - "como ta o clima aqui"
+    - "condicoes do ambiente"
+    - "me fala como esta o quarto"
+    - "como estao as coisas aqui"
+    - "o ambiente ta bom"
+    - "resumo"
+    - "status do quarto"
+    - "como ta o ambiente"
+    - "relatorio do ambiente"
   conselho:
     - "o que eu faco para melhorar"
     - "alguma dica"
@@ -66,6 +162,20 @@ usuario:
     - "preciso fazer algo"
     - "devo fazer alguma coisa"
     - "o que voce sugere"
+    - "como melhorar o ambiente"
+    - "o que faco com esse calor"
+    - "tem alguma sugestao"
+    - "como deixo o quarto melhor"
+    - "dica para estudar melhor"
+    - "o que eu deveria fazer agora"
+    - "como fico mais confortavel"
+    - "recomendacao"
+    - "me ajuda a melhorar o ambiente"
+    - "o que da pra fazer"
+    - "como melhorar o foco"
+    - "uma dica rapida"
+    - "como resolvo isso"
+    - "o que mudar aqui"
   rotina:
     - "qual minha atividade"
     - "o que tenho agora"
@@ -74,32 +184,273 @@ usuario:
     - "o que esta previsto agora"
     - "qual e meu horario agora"
     - "o que eu deveria estar fazendo"
+    - "minha rotina"
+    - "o que eu faco agora"
+    - "onde eu deveria estar"
+    - "qual atividade agora"
+    - "o que ta na rotina agora"
+    - "estou no horario de que"
+    - "que horas sao de que"
+    - "o que marca a rotina agora"
+    - "agora e hora de que"
+    - "o que eu tenho pra fazer agora"
+    - "qual o meu compromisso agora"
+    - "estou atrasado pra algo"
+    - "hora de que agora"
+  agenda:
+    - "qual a proxima atividade"
+    - "o que vem depois"
+    - "o que tenho depois"
+    - "o que tenho mais tarde"
+    - "o que tenho hoje"
+    - "o que tenho a noite"
+    - "o que tenho amanha"
+    - "quais meus compromissos hoje"
+    - "tenho compromisso hoje"
+    - "tenho compromisso mais tarde"
+    - "tenho aula hoje"
+    - "tenho academia hoje"
+    - "quando e a academia"
+    - "quando e a faculdade"
+    - "que horas e a aula"
+    - "a que horas tenho academia"
+    - "quanto tempo falta pra academia"
+    - "falta muito pra proxima atividade"
+    - "qual o proximo compromisso"
+    - "o que vem agora depois disso"
+    - "meus horarios de hoje"
+    - "minha agenda"
+    - "agenda de hoje"
+    - "o que tem pra amanha"
+    - "amanha tenho aula"
+    - "amanha tenho academia"
+    - "e de noite o que tenho"
+    - "hoje a noite tenho algo"
+    - "vou ter aula hoje"
+    - "o que tenho essa semana"
+    - "qual o proximo horario"
+    - "quando eu vou dormir"
+    - "o que falta hoje"
+    - "proxima atividade"
+  outro_momento:
+    - "como estava a temperatura ontem"
+    - "qual foi a temperatura de manha"
+    - "como estava a umidade ontem"
+    - "ontem estava quente"
+    - "como estava o quarto de madrugada"
+    - "qual foi a maior temperatura hoje"
+    - "qual foi a menor umidade hoje"
+    - "como estava o ambiente semana passada"
+    - "como vai estar a temperatura amanha"
+    - "vai esquentar mais tarde"
+    - "vai esfriar de noite"
+    - "como vai estar o clima amanha"
+    - "qual a media de temperatura da semana"
+    - "como foi a umidade essa semana"
+    - "ontem a noite estava frio"
+    - "como estava o calor ontem a noite"
+    - "hoje cedo estava quente"
+    - "qual a temperatura de ontem"
+    - "teve muito calor ontem"
+    - "como estava a luz ontem"
+    - "a temperatura subiu hoje"
+    - "a umidade caiu hoje"
+    - "historico da temperatura"
+    - "grafico da semana"
+    - "como estava mais cedo"
+    - "como ficou a temperatura na madrugada"
+    - "vai chover no quarto amanha"
+    - "amanha vai estar seco"
+    - "semana que vem vai ser quente"
+    - "como estava a temperatura sabado"
+  comentario:
+    - "obrigado"
+    - "obrigada"
+    - "valeu"
+    - "brigado"
+    - "beleza"
+    - "entendi"
+    - "ok"
+    - "certo"
+    - "show"
+    - "legal"
+    - "perfeito"
+    - "tranquilo"
+    - "nao e ventilador e ar condicionado"
+    - "aqui tem ar condicionado"
+    - "nao tenho ventilador"
+    - "voce errou"
+    - "isso esta errado"
+    - "nao e isso"
+    - "nao entendi sua resposta"
+    - "ja bebi agua"
+    - "ja liguei o ventilador"
+    - "ja abri a janela"
+    - "o ar ja esta ligado"
+    - "muito bom"
+    - "otimo"
+    - "boa"
+    - "kkk"
+    - "haha"
+    - "tchau"
+    - "ate mais"
+    - "ate amanha"
+    - "boa noite ate amanha"
+  ajuda:
+    - "o que voce faz"
+    - "quem e voce"
+    - "qual seu nome"
+    - "como voce funciona"
+    - "o que posso perguntar"
+    - "me ajuda"
+    - "ajuda"
+    - "o que voce sabe fazer"
+    - "para que voce serve"
+    - "voce e uma ia"
+    - "como voce foi treinada"
+    - "quais comandos existem"
+    - "como falo com voce"
+    - "voce tem sensores"
+    - "de onde vem seus dados"
+    - "o que voce consegue responder"
+    - "voce me ouve"
+    - "voce e a aura"
+    - "apresente se"
+    - "explica o que voce faz"
   desconhecida:
     - "qual a capital da franca"
     - "me conta uma piada"
     - "quanto e dois mais dois"
-    - "quem e voce"
     - "quem ganhou o jogo"
     - "me fala de futebol"
     - "toca uma musica"
     - "abre o youtube"
     - "qual o preco do dolar"
     - "como esta o transito"
+    - "o que e inteligencia artificial"
+    - "o que e machine learning"
+    - "o que e python"
+    - "o que significa algoritmo"
+    - "o que e um computador"
+    - "explica a fotossintese"
+    - "o que e a gravidade"
+    - "quem descobriu o brasil"
+    - "quando foi a independencia do brasil"
+    - "quem foi einstein"
+    - "quem e o presidente do brasil"
+    - "qual o maior pais do mundo"
+    - "quantos planetas existem"
+    - "qual a distancia ate a lua"
+    - "quanto e dez vezes dez"
+    - "raiz quadrada de vinte e cinco"
+    - "resolve essa equacao"
+    - "faz meu dever de casa"
+    - "escreve uma redacao"
+    - "traduz isso para o ingles"
+    - "como se diz obrigado em ingles"
+    - "receita de bolo de chocolate"
+    - "como fazer arroz"
+    - "onde comprar um celular"
+    - "qual o melhor notebook"
+    - "preco da gasolina"
+    - "quanto esta o bitcoin"
+    - "noticias de hoje"
+    - "resultado do jogo do flamengo"
+    - "quem vai ganhar o campeonato"
+    - "tabela do brasileirao"
+    - "quem e o melhor jogador do mundo"
+    - "manda uma mensagem para minha mae"
+    - "liga para o joao"
+    - "abre o whatsapp"
+    - "coloca um alarme"
+    - "marca uma consulta"
+    - "pede uma pizza"
+    - "chama um uber"
+    - "vai chover em fortaleza"
+    - "previsao do tempo para amanha na cidade"
+    - "que horas sao em londres"
+    - "qual filme assistir"
+    - "me indica uma serie"
+    - "quem canta essa musica"
+    - "me conta uma historia"
+    - "qual o sentido da vida"
+    - "voce gosta de mim"
+    - "voce namora"
+    - "qual seu time"
+    - "voce acredita em deus"
+    - "como ganhar dinheiro"
+    - "como investir na bolsa"
+    - "o que e o chatgpt"
+    - "como programar em java"
+    - "como funciona a internet"
+    - "o que e blockchain"
+    - "qual a formula da agua"
+    - "quanto pesa um elefante"
+    - "qual o animal mais rapido"
+    - "por que o ceu e azul"
+    - "como emagrecer rapido"
+    - "estou com dor de cabeca o que tomo"
+    - "qual remedio para gripe"
+    - "como passar na prova de calculo"
+    - "resume o livro dom casmurro"
+    - "quem escreveu dom quixote"
+    - "qual a senha do wifi"
+    - "hackeia o celular"
+    - "fala uma palavra em japones"
+    - "jogo da velha comigo"
+  desconhecida_teste:          # só no TESTE: perguntas que a Aura nunca viu no treino
+    - "o que e redes neurais"
+    - "qual a capital do japao"
+    - "quem pintou a mona lisa"
+    - "quanto e sete vezes oito"
+    - "o que e deep learning"
+    - "qual o maior oceano"
+    - "me recomenda um livro"
+    - "como fazer lasanha"
+    - "quem ganhou a copa de 2002"
+    - "qual o preco do euro"
+    - "abre o instagram"
+    - "manda um email pro professor"
+    - "o que e a teoria da relatividade"
+    - "quantos ossos tem o corpo humano"
+    - "qual a altura do everest"
+    - "toca um forro"
+    - "qual a melhor faculdade do brasil"
+    - "como trocar o pneu do carro"
+    - "o que significa api"
+    - "me ensina a tocar violao"
   # Quando a pessoa conta o que está fazendo: padrao + atividade. {x} é trocado pela forma de falar da atividade.
-  relato_padroes: ["estou {x}", "to {x}", "agora estou {x}", "oi estou {x}", "oi eu estou {x} agora", "eu estou {x}", "ola estou {x}", "bom dia estou {x}", "agora to {x}"]
+  relato_padroes:
+    - "estou {x}"
+    - "to {x}"
+    - "agora estou {x}"
+    - "oi estou {x}"
+    - "oi eu estou {x} agora"
+    - "eu estou {x}"
+    - "ola estou {x}"
+    - "bom dia estou {x}"
+    - "agora to {x}"
+    - "acabei de chegar {x}"
+    - "ja estou {x}"
+    - "vou ficar {x}"
+    - "to aqui {x}"
+    - "boa noite estou {x}"
+    - "boa tarde estou {x}"
+    - "neste momento estou {x}"
   relato_atividades:
-    estudo: ["estudando", "estudando agora", "estudando para a prova", "estudando um pouco"]
-    faculdade: ["na faculdade", "na aula", "assistindo aula", "chegando na faculdade"]
-    academia: ["na academia", "treinando", "malhando"]
-    trabalho: ["trabalhando", "no trabalho", "em reuniao"]
-    projeto: ["no meu projeto", "fazendo o projeto", "programando"]
-    freela: ["no freela", "fazendo um freela"]
-    descanso: ["descansando", "de folga", "relaxando"]
-    dormir: ["indo dormir", "deitando para dormir"]
-    compromisso: ["num compromisso", "em um compromisso"]
-    almoco_livre: ["almocando", "no almoco"]
-    se_arrumar: ["me arrumando", "me arrumando para sair"]
-    jantar_dormir: ["jantando"]
+    estudo: ["estudando", "estudando agora", "estudando para a prova", "estudando um pouco", "revisando a materia", "fazendo exercicios"]
+    faculdade: ["na faculdade", "na aula", "assistindo aula", "chegando na faculdade", "na aula de mlops", "na sala de aula"]
+    academia: ["na academia", "treinando", "malhando", "fazendo exercicio fisico"]
+    trabalho: ["trabalhando", "no trabalho", "em reuniao", "no servico"]
+    projeto: ["no meu projeto", "fazendo o projeto", "programando", "codando"]
+    freela: ["no freela", "fazendo um freela", "atendendo um cliente"]
+    descanso: ["descansando", "de folga", "relaxando", "de boa"]
+    dormir: ["indo dormir", "deitando para dormir", "indo deitar"]
+    compromisso: ["num compromisso", "em um compromisso", "num evento", "numa consulta"]
+    almoco_livre: ["almocando", "no almoco", "comendo"]
+    se_arrumar: ["me arrumando", "me arrumando para sair", "tomando banho"]
+    jantar_dormir: ["jantando", "no jantar"]
+    livre: ["em casa", "de boa em casa", "sem fazer nada", "livre"]
 
 resposta:
   # "você está {esta}" / "agora você deve estar {esta}"
@@ -118,7 +469,7 @@ resposta:
     se_arrumar: "se arrumando"
     jantar_dormir: "no jantar e na hora de dormir"
     livre: "com tempo livre"
-  # Que tipo de despedida combina com cada atividade
+  # Que tipo de despedida combina com cada atividade ("periodo" = depende da hora do dia)
   grupo:
     estudo: estudo
     faculdade: estudo
@@ -129,48 +480,187 @@ resposta:
     dormir: noite
     jantar_dormir: noite
     almoco_livre: refeicao
-    se_arrumar: dia
-    compromisso: dia
-    manha_livre: dia
+    se_arrumar: periodo
+    compromisso: compromisso
+    manha_livre: periodo
     descanso: descanso
-    livre: livre
+    livre: periodo
   fecho:
-    estudo: ["Bons estudos!", "Bom foco nos estudos!", "Bons estudos e bom foco!"]
-    trabalho: ["Bom trabalho!", "Bom foco!", "Bom trabalho e bom foco!"]
-    treino: ["Bom treino!", "Bom treino, e se hidrate!"]
-    noite: ["Boa noite!", "Tenha um bom descanso!"]
-    refeicao: ["Bom almoço!", "Bom apetite!"]
-    dia: ["Tenha um ótimo dia!", "Bom compromisso!"]
-    descanso: ["Aproveite o descanso!", "Descanse bem!"]
-    livre: ["Aproveite!", "Aproveite o tempo livre!"]
-  abertura_relato: ["Entendi, você está {esta} agora.", "Anotado: você está {esta} agora.", "Certo, {esta} agora.", "Beleza, você está {esta}."]
-  rotina_frase: ["Pela sua rotina, agora você deve estar {esta}.", "Pelo horário, você costuma estar {esta} agora.", "Segundo a rotina cadastrada, agora você deve estar {esta}."]
+    estudo: ["Bons estudos!", "Bom foco nos estudos!", "Bons estudos e bom foco!", "Mande bem nos estudos!", "Foco total!", "Boa aula!"]
+    trabalho: ["Bom trabalho!", "Bom foco!", "Bom trabalho e bom foco!", "Mande bem no trabalho!", "Bom foco no projeto!"]
+    treino: ["Bom treino!", "Bom treino, e se hidrate!", "Treino pesado!", "Bom treino e boa recuperação!"]
+    noite: ["Boa noite!", "Tenha um bom descanso!", "Durma bem!", "Bom descanso!"]
+    refeicao: ["Bom almoço!", "Bom apetite!", "Aproveite a refeição!"]
+    compromisso: ["Bom compromisso!", "Boa sorte no compromisso!", "Que dê tudo certo!"]
+    descanso: ["Aproveite o descanso!", "Descanse bem!", "Bom descanso!"]
+  fecho_periodo:
+    madrugada: ["Descanse quando puder!", "Já está tarde, cuide do sono!", "Boa madrugada!"]
+    manha: ["Tenha uma ótima manhã!", "Bom dia e bom foco!", "Ótima manhã!"]
+    tarde: ["Tenha uma ótima tarde!", "Boa tarde!", "Ótima tarde para você!"]
+    noite: ["Tenha uma ótima noite!", "Boa noite!", "Ótima noite para você!"]
+  abertura_relato:
+    - "Entendi, você está {esta} agora."
+    - "Anotado: você está {esta} agora."
+    - "Certo, {esta} agora."
+    - "Beleza, você está {esta}."
+    - "Registrado: você está {esta}."
+    - "Ok, vou considerar que você está {esta}."
+    - "Combinado, você está {esta}."
+    - "Anotei que você está {esta}."
+    - "Entendido: {esta} agora."
+    - "Tudo certo, você está {esta}."
+  rotina_frase:
+    - "Pela sua rotina, agora você deve estar {esta}."
+    - "Pelo horário, você costuma estar {esta} agora."
+    - "Segundo a rotina cadastrada, agora você deve estar {esta}."
+    - "Na sua rotina, este é o horário de estar {esta}."
+    - "Pela rotina, agora seria hora de estar {esta}."
+    - "Neste horário você costuma estar {esta}."
+  aviso_frase:
+    - "Você me avisou que está {esta}."
+    - "Pelo seu último aviso, você está {esta}."
+    - "Você disse que está {esta}."
+    - "Como você avisou, você está {esta}."
+    - "Anotei antes que você está {esta}."
   saudacao_hora:
-    manha: ["Bom dia!", "Olá, bom dia!"]
-    tarde: ["Boa tarde!", "Olá, boa tarde!"]
-    noite: ["Boa noite!", "Olá, boa noite!"]
-  # Faixas de hora para a saudação: manha < 12h, tarde < 18h, noite no resto
-  resumo: ["O ambiente está {partes}.", "Por aqui está {partes}.", "Aqui o ambiente está {partes}."]
+    madrugada: ["Olá! Ainda acordado?", "Oi, boa madrugada!", "Olá, já é madrugada!"]
+    manha: ["Bom dia!", "Olá, bom dia!", "Oi, bom dia!", "Bom dia, tudo bem?"]
+    tarde: ["Boa tarde!", "Olá, boa tarde!", "Oi, boa tarde!", "Boa tarde, tudo bem?"]
+    noite: ["Boa noite!", "Olá, boa noite!", "Oi, boa noite!", "Boa noite, tudo bem?"]
+  resumo:
+    - "O ambiente está {partes}."
+    - "Por aqui está {partes}."
+    - "Aqui o ambiente está {partes}."
+    - "Agora o ambiente está {partes}."
+    - "O sensor mostra um ambiente {partes}."
+    - "Neste momento está {partes}."
+    - "O quarto está {partes}."
+    - "Pelas leituras, está {partes}."
   partes_temp: {amena: "agradável", quente: "quente", muito_quente: "muito quente"}
   partes_umid: {seca: "com o ar seco", confortavel: "com umidade confortável", umida: "com o ar úmido"}
   partes_luz: {baixa: "com pouca luz", media: "com luz moderada", alta: "com muita luz"}
-  temp_numero: ["A temperatura está em cerca de <temp> graus.", "Estou lendo cerca de <temp> graus.", "Agora são cerca de <temp> graus."]
-  temp_desc: {amena: ["Está agradável."], quente: ["Está quente."], muito_quente: ["Está muito quente."]}
-  umid_numero: ["A umidade está em cerca de <umid> por cento.", "Estou lendo cerca de <umid> por cento de umidade.", "A umidade do ar está em cerca de <umid> por cento."]
-  umid_desc: {seca: ["O ar está seco."], confortavel: ["Está confortável."], umida: ["O ar está úmido."]}
-  luz_desc: {baixa: ["A luz está baixa."], media: ["A luz está moderada."], alta: ["A luz está alta."]}
+  temp_numero:
+    - "A temperatura está em cerca de <temp> graus."
+    - "Estou lendo cerca de <temp> graus."
+    - "Agora são cerca de <temp> graus."
+    - "O sensor marca cerca de <temp> graus."
+    - "Está fazendo cerca de <temp> graus."
+    - "A leitura atual é de cerca de <temp> graus."
+    - "Neste momento, cerca de <temp> graus."
+    - "O termômetro marca cerca de <temp> graus."
+  temp_desc:
+    amena: ["Está agradável.", "A temperatura está boa.", "Está confortável."]
+    quente: ["Está quente.", "Está um pouco quente.", "Está calor."]
+    muito_quente: ["Está muito quente.", "Está bem quente.", "Está calor demais."]
+  umid_numero:
+    - "A umidade está em cerca de <umid> por cento."
+    - "Estou lendo cerca de <umid> por cento de umidade."
+    - "A umidade do ar está em cerca de <umid> por cento."
+    - "O sensor marca cerca de <umid> por cento de umidade."
+    - "A leitura atual é de cerca de <umid> por cento."
+    - "Neste momento, a umidade está em cerca de <umid> por cento."
+    - "O ar está com cerca de <umid> por cento de umidade."
+  umid_desc:
+    seca: ["O ar está seco.", "Está seco.", "A umidade está baixa."]
+    confortavel: ["Está confortável.", "A umidade está boa.", "O ar está agradável."]
+    umida: ["O ar está úmido.", "Está úmido.", "A umidade está alta."]
+  luz_desc:
+    baixa: ["A luz está baixa.", "Está com pouca luz.", "A iluminação está fraca."]
+    media: ["A luz está moderada.", "A iluminação está razoável.", "A luz está média."]
+    alta: ["A luz está alta.", "Está bem iluminado.", "A iluminação está forte."]
   acao:
-    agua: ["se manter hidratado e beber água", "beber água"]
-    ventilar: ["ventilar o ambiente", "ligar o ventilador"]
-    janela: ["abrir uma janela"]
-    acender: ["acender uma luz"]
-    cortina: ["fechar a cortina"]
-  conselho_frase: ["Vale {acoes}.", "É bom {acoes}.", "Recomendo {acoes}."]
-  tudo_certo: ["Está tudo certo por aqui.", "Não precisa ajustar nada.", "Por enquanto está tudo certo."]
-  sem_leitura: ["Não tenho leitura recente do sensor. Confira se o ESP32 está ligado e com Wi-Fi.", "Estou sem leitura recente do sensor. Veja se o ESP32 está ligado."]
+    agua: ["se manter hidratado e beber água", "beber água", "tomar um copo de água", "se hidratar"]
+    ventilar: ["ventilar o ambiente", "ligar o ventilador", "deixar o ar circular"]
+    ar: ["ajustar o ar-condicionado", "pedir para ligar o ar-condicionado", "baixar o ar-condicionado"]
+    janela: ["abrir uma janela", "arejar o ambiente"]
+    acender: ["acender uma luz", "acender a luz", "melhorar a iluminação"]
+    cortina: ["fechar a cortina", "diminuir a luz do sol"]
+  conselho_frase:
+    - "Vale {acoes}."
+    - "É bom {acoes}."
+    - "Recomendo {acoes}."
+    - "Que tal {acoes}?"
+    - "Sugiro {acoes}."
+    - "Uma dica: {acoes}."
+    - "Pode ser bom {acoes}."
+    - "Vale a pena {acoes}."
+  tudo_certo:
+    - "Está tudo certo por aqui."
+    - "Não precisa ajustar nada."
+    - "Por enquanto está tudo certo."
+    - "O ambiente está ótimo assim."
+    - "Nada para ajustar agora."
+    - "Está tudo em ordem."
+  sem_leitura:
+    - "Não tenho leitura recente do sensor. Confira se o ESP32 está ligado e com Wi-Fi."
+    - "Estou sem leitura recente do sensor. Veja se o ESP32 está ligado."
+    - "O sensor não mandou leitura recente. Confira o ESP32 e o Wi-Fi."
+    - "Sem dados recentes do sensor agora. Veja se o circuito está ligado."
   sem_variavel:
     temp: ["Não consegui ler a temperatura agora. Confira se o sensor DHT11 está conectado."]
     umid: ["Não consegui ler a umidade agora. Confira se o sensor DHT11 está conectado."]
     luz: ["Não consegui ler a luz agora. Confira o sensor de luz."]
-  leitura_velha: ["Atenção: essa leitura já tem alguns minutos.", "Cuidado: a leitura não é de agora."]
-  desconhecida: ["Não entendi bem. Posso falar da temperatura, da umidade, da luz e da sua rotina.", "Isso eu ainda não sei responder. Posso falar do ambiente e da sua rotina."]
+  leitura_velha:
+    - "Atenção: essa leitura já tem alguns minutos."
+    - "Cuidado: a leitura não é de agora."
+    - "Obs.: a última leitura tem alguns minutos."
+  agenda_frase:
+    - "Pela sua rotina, a próxima atividade é <prox>, em <tempo>."
+    - "A seguir vem <prox>, daqui a <tempo>."
+    - "Sua próxima atividade é <prox>, em <tempo>."
+    - "Daqui a <tempo> começa <prox>."
+    - "Na rotina, o próximo horário é <prox>, em <tempo>."
+    - "Falta <tempo> para <prox>."
+  agenda_sem_proxima:
+    - "Não encontrei uma próxima atividade na sua rotina."
+    - "Sua rotina não tem mais nada marcado por enquanto."
+  agenda_outro_dia:
+    - "Para outros dias, confira a linha da rotina na tela."
+    - "Eu só sei o que vem a seguir. Os outros dias estão na rotina cadastrada."
+    - "Para ver o dia todo, olhe a barra da rotina no topo."
+  outro_momento:
+    - "Eu só tenho a leitura de agora. Não guardo o histórico para responder isso."
+    - "Ainda não consigo consultar o passado nem prever o futuro, só a leitura atual."
+    - "Não tenho o histórico das leituras aqui. Posso dizer como está agora."
+    - "Essa eu não sei: só vejo a leitura deste momento."
+    - "Não faço previsões nem guardo o histórico. Só sei o que o sensor mede agora."
+    - "Só consigo ver o agora, não o que já passou nem o que vem."
+  agora_leitura: ["Agora:", "Neste momento:", "No momento:"]
+  comentario:
+    - "Anotado, obrigado!"
+    - "Valeu pelo retorno!"
+    - "Combinado!"
+    - "Beleza!"
+    - "Obrigado por avisar!"
+    - "Entendi, obrigado!"
+    - "Certo, anotado!"
+    - "Disponha!"
+    - "Por nada!"
+    - "Tudo bem!"
+  comentario_aprendo:
+    - "Eu ainda não aprendo durante a conversa, mas isso pode entrar no próximo treino."
+    - "Vou melhorar nos próximos treinos."
+    - "Sigo aprendendo a cada treino."
+  ajuda:
+    - "Eu sou a Aura: leio a temperatura, a umidade e a luz do ambiente e acompanho a sua rotina."
+    - "Sou a Aura, uma IA treinada do zero para falar do seu ambiente e da sua rotina de estudo."
+    - "Eu sou a Aura. Posso dizer como está o ambiente, dar dicas de conforto e lembrar a sua rotina."
+    - "Aqui é a Aura: cuido do ambiente do seu quarto e dos seus horários."
+  ajuda_exemplos:
+    - "Pergunte, por exemplo: como está a umidade?"
+    - "Tente perguntar: qual a próxima atividade?"
+    - "Você pode me contar o que está fazendo, como: estou estudando."
+    - "Pode perguntar: como está o ambiente?"
+  desconhecida:
+    - "Isso foge do que eu sei. Eu cuido do ambiente e da sua rotina. Para essa pergunta, vale pesquisar no Google."
+    - "Não sei responder isso. Posso falar da temperatura, da umidade, da luz ou da sua rotina."
+    - "Essa é uma pergunta para uma busca na internet. Aqui eu falo do seu ambiente e dos seus horários."
+    - "Não fui treinada para isso. Sou especialista no seu ambiente e na sua rotina."
+    - "Isso eu não sei. Vale procurar no Google. Eu posso te contar como está o ambiente."
+    - "Fora da minha área! Pergunte sobre o ambiente, as dicas de conforto ou a sua rotina."
+    - "Desculpe, não respondo esse tipo de pergunta. Eu só falo do ambiente e da rotina."
+    - "Não tenho essa informação. Meu trabalho é acompanhar o ambiente e os seus horários."
+    - "Essa não é comigo. Para assuntos gerais, uma busca na internet resolve melhor."
+    - "Não sei. Eu só conheço o seu ambiente e a sua rotina de estudo."
+    - "Isso está fora do que eu aprendi. Posso ajudar com o ambiente ou com a rotina."
+    - "Não consigo responder isso. Pergunte sobre temperatura, umidade, luz ou horários."
