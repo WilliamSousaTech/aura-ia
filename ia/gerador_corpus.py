@@ -191,3 +191,51 @@ def _ids_gerais(ctx: c.Contexto) -> List[str]:
     if ctx.luz_cat == "alta" and ctx.temp_cat in QUENTES:
         ids.append("cortina")
     return ids[:2]
+
+
+def _sem_dados(ctx: c.Contexto) -> bool:
+    return ctx.sensor == "s_nd" or (ctx.temp_cat is None and ctx.umid_cat is None and ctx.luz_cat is None)
+
+
+def _bloco_ambiente(rng: random.Random, g: dict, ctx: c.Contexto) -> List[str]:
+    r = g["resposta"]
+    if _sem_dados(ctx):
+        return [_pick(rng, r["sem_leitura"])]
+    partes = []
+    if ctx.temp_cat:
+        partes.append(r["partes_temp"][ctx.temp_cat])
+    if ctx.umid_cat:
+        partes.append(r["partes_umid"][ctx.umid_cat])
+    if ctx.luz_cat:
+        partes.append(r["partes_luz"][ctx.luz_cat])
+    frases = [_pick(rng, r["resumo"]).format(partes=_lista_pt(partes))]
+    if ctx.sensor == "s_velha":
+        frases.append(_pick(rng, r["leitura_velha"]))
+    return frases
+
+
+def _bloco_variavel(rng: random.Random, g: dict, ctx: c.Contexto, tipo: str) -> List[str]:
+    r = g["resposta"]
+    cat = getattr(ctx, f"{tipo}_cat")
+    if ctx.sensor == "s_nd":
+        return [_pick(rng, r["sem_leitura"])]
+    if cat is None:
+        return [_pick(rng, r["sem_variavel"][tipo])]
+    if tipo == "temp":
+        frases = [_pick(rng, r["temp_numero"]), _pick(rng, r["temp_desc"][cat])]
+        ids = {"amena": [], "quente": ["ventilar"], "muito_quente": ["ventilar", "agua"]}[cat]
+    elif tipo == "umid":
+        frases = [_pick(rng, r["umid_numero"]), _pick(rng, r["umid_desc"][cat])]
+        ids = {"seca": ["agua"], "confortavel": [], "umida": ["janela"]}[cat]
+    else:
+        frases = [_pick(rng, r["luz_desc"][cat])]
+        ids = {"baixa": ["acender"], "media": [], "alta": ["cortina"] if ctx.temp_cat in QUENTES else []}[cat]
+    frases.append(_frase_acoes(rng, g, ids))
+    if ctx.sensor == "s_velha":
+        frases.append(_pick(rng, r["leitura_velha"]))
+    return frases
+
+
+def _saudacao_hora(rng: random.Random, g: dict, hora: int) -> str:
+    parte = "manha" if hora < 12 else "tarde" if hora < 18 else "noite"
+    return _pick(rng, g["resposta"]["saudacao_hora"][parte])
