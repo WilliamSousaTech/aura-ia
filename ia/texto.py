@@ -34,6 +34,12 @@ def palavras_de_assunto(fala):
     """As palavras da fala que carregam o assunto (sem as vazias e sem o '?')."""
     return [p for p in fala if p not in PALAVRAS_VAZIAS]
 _RE_USUARIO = re.compile(r"[a-z0-9]+")
+# Jeito de digitar no celular -> forma completa (o vocabulário do treino só tem a forma completa).
+ABREVIACOES = {"vc": "voce", "vcs": "voces", "ce": "voce", "tb": "tambem", "tbm": "tambem", "pq": "porque",
+               "q": "que", "oq": "o que", "hj": "hoje", "amnh": "amanha", "td": "tudo", "blz": "beleza",
+               "obg": "obrigado", "vlw": "valeu", "msm": "mesmo", "n": "nao", "agr": "agora", "prof": "professor",
+               "profa": "professora", "mt": "muito", "mto": "muito", "fds": "fim de semana", "sab": "sabado",
+               "dom": "domingo", "qd": "quando", "qnd": "quando", "facul": "faculdade"}
 
 
 def normalizar_usuario(texto) -> str:
@@ -41,7 +47,7 @@ def normalizar_usuario(texto) -> str:
     if not isinstance(texto, str):
         return ""
     sem_acento = "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
-    return " ".join(_RE_USUARIO.findall(sem_acento))
+    return " ".join(ABREVIACOES.get(p, p) for p in _RE_USUARIO.findall(sem_acento))
 
 
 def tokens_usuario(texto, maximo: int = MAX_TOKENS_USUARIO) -> List[str]:
@@ -50,6 +56,21 @@ def tokens_usuario(texto, maximo: int = MAX_TOKENS_USUARIO) -> List[str]:
     if palavras and isinstance(texto, str) and "?" in texto:
         palavras.append(PERGUNTA)
     return palavras
+
+
+def palavras_originais(texto, maximo: int = MAX_TOKENS_USUARIO) -> List[str]:
+    """As palavras como a pessoa escreveu (com acento e maiúscula), alinhadas 1 a 1 com tokens_usuario (sem o "?").
+
+    Serve para o servidor copiar "Gabriel" ou "cálculo" quando o modelo aponta <c3>."""
+    if not isinstance(texto, str):
+        return []
+    saida: List[str] = []
+    for original in re.findall(r"[^\W_]+", texto):
+        sem_acento = "".join(c for c in unicodedata.normalize("NFKD", original.lower()) if not unicodedata.combining(c))
+        for pedaco in _RE_USUARIO.findall(sem_acento):
+            expandido = ABREVIACOES.get(pedaco, pedaco).split()
+            saida += [original if len(expandido) == 1 and expandido[0] == pedaco else e for e in expandido]
+    return saida[:maximo]
 
 
 def tokens_resposta(texto) -> List[str]:

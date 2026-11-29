@@ -43,7 +43,7 @@ def test_sequencia_completa_formato():
     seq, ini = sq.sequencia_completa(("d_qua", "h10", "s_ok", "t_amena", "u_seca", "l_media"), ("oi",), "relato",
                                      "estudo", ("ok", "."))
     assert seq == ["<bos>", "d_qua", "h10", "s_ok", "t_amena", "u_seca", "l_media", "<usuario>", "oi", "<intencao>",
-                   "i_relato", "<atividade>", "a_estudo", "<resposta>", "ok", ".", "<eos>"]
+                   "i_relato", "<atividade>", "a_estudo", "<ficha>", "<resposta>", "ok", ".", "<eos>"]
     assert seq[ini] == "i_relato" and seq[ini - 1] == "<intencao>"
 
 
@@ -402,3 +402,44 @@ def test_relato_depois_de_aviso_quase_sempre_muda_de_atividade():
     rotulos = [gc.gerar_exemplo(random.Random(s), G, ctx, "estudo", ["estudo", "faculdade", "academia"], "real", 0,
                                 "relato").atividade for s in range(200)]
     assert sum(a != "estudo" for a in rotulos) / 200 > 0.75
+
+
+
+@pytest.mark.parametrize("intencao", ["plano", "ensinar", "semana", "perguntar_fato"])
+def test_frases_de_memoria_tem_ficha_coerente(intencao):
+    rng = random.Random(5)
+    for _ in range(60):
+        fala, ficha = gc.compor_memoria(rng, G, intencao, "treino")
+        assert len(fala) <= tx.MAX_TOKENS_USUARIO + 1 and len(ficha) <= c.MAX_FICHA
+        assert all(t in c.FICHA_TOKENS for t in ficha)
+        for t in ficha:
+            if t in c.COPIAS:
+                assert c.COPIAS.index(t) < len(fala)                  # todo ponteiro aponta para uma palavra real
+        if intencao in ("plano",):
+            assert "f_oque" in ficha and any(t.startswith("f_dia_") for t in ficha)
+        if intencao == "ensinar":
+            assert "f_materia" in ficha
+
+
+def test_nomes_do_teste_nunca_aparecem_no_treino():
+    rng = random.Random(1)
+    vistas = set()
+    for _ in range(400):
+        for it in ("plano", "ensinar", "perguntar_fato"):
+            vistas |= set(gc.compor_memoria(rng, G, it, "treino")[0])
+    for chave in ("oque_teste", "materias_teste", "professores_teste"):
+        for nome in G["memoria"][chave]:
+            assert not set(tx.tokens_usuario(nome)) - tx.PALAVRAS_VAZIAS <= vistas
+
+
+def test_ponteiro_copia_a_palavra_certa_sem_mascara():
+    rng = random.Random(9)
+    for _ in range(80):
+        fala, ficha = gc.compor_memoria(rng, G, "ensinar", "teste")      # teste: sem <unk>
+        i = ficha.index("f_materia")
+        copiadas = []
+        for t in ficha[i + 1:]:
+            if t not in c.COPIAS:
+                break
+            copiadas.append(fala[c.COPIAS.index(t)])
+        assert " ".join(copiadas) in [" ".join(tx.tokens_usuario(m)) for m in G["memoria"]["materias_teste"]]

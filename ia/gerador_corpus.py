@@ -35,9 +35,12 @@ from servidor import estado as es
 
 CAMINHO_GRAMATICA = Path(__file__).with_name("gramatica.yaml")
 PARTES = ("treino", "validacao", "teste")
-PESOS_INTENCAO = {"relato": 0.20, "saudacao": 0.07, "umidade": 0.09, "temperatura": 0.09, "luz": 0.06,
-                  "ambiente": 0.09, "conselho": 0.06, "rotina": 0.07, "agenda": 0.07, "outro_momento": 0.06,
-                  "comentario": 0.04, "ajuda": 0.03, "desconhecida": 0.07}
+PESOS_INTENCAO = {"relato": 0.16, "saudacao": 0.06, "umidade": 0.06, "temperatura": 0.06, "luz": 0.05,
+                  "ambiente": 0.06, "conselho": 0.05, "rotina": 0.05, "agenda": 0.06, "outro_momento": 0.05,
+                  "comentario": 0.03, "ajuda": 0.04, "desconhecida": 0.06,
+                  "plano": 0.06, "ensinar": 0.06, "semana": 0.04, "perguntar_fato": 0.05}
+MEMORIA = ("plano", "ensinar", "semana", "perguntar_fato")      # intenções que usam a FICHA
+P_UNK_NOME = 0.35            # no treino, nomes/lugares viram <unk> às vezes: o modelo aprende a APONTAR, não decorar
 P_AVISO_SIMULADO = 0.40      # parte dos exemplos em que a pessoa já tinha avisado uma atividade (aprende a respeitar)
 P_PERGUNTA = 0.5             # parte das perguntas escritas com "?"
 # Quem relata depois de um aviso quase sempre está MUDANDO de atividade. Sem isso o modelo aprende o atalho
@@ -49,7 +52,7 @@ P_RELATO_MUDA = 0.85
 P_UNK_FORA, P_UNK_PALAVRA_FORA = 0.6, 0.6     # 60 % das frases fora do assunto; cada palavra de assunto com 60 %
 P_UNK_COMUM = 0.08                            # 8 % das demais frases (menos relatos) perdem UMA palavra de assunto
 PERGUNTAS = ("umidade", "temperatura", "luz", "ambiente", "conselho", "rotina", "agenda", "outro_momento", "ajuda",
-             "desconhecida")
+             "desconhecida", "semana", "perguntar_fato")
 COM_AR_CONDICIONADO = ("faculdade", "trabalho")   # nesses lugares a dica é o ar-condicionado, não o ventilador
 P_SEM_LEITURA, P_LEITURA_VELHA = 0.08, 0.05     # parte dos exemplos com sensor degradado (simulado)
 JANELA_RELATO_S = 300                           # leitura usada num relato real: a mais próxima, até 5 min
@@ -65,10 +68,12 @@ class Exemplo:
     intencao: str                     # nome da intenção (sem o prefixo i_)
     atividade: str                    # slug da atividade
     resposta: Tuple[str, ...]         # tokens da resposta
-    origem: str                       # "real" | "cobertura" | "relato"
+    origem: str                       # "real" | "cobertura" | "relato" | "conversa"
+    ficha: Tuple[str, ...] = ()       # o que o modelo deve extrair da frase (dia, período, hora, ponteiros <cN>)
 
     def sequencia(self) -> Tuple[List[str], int]:
-        return sq.sequencia_completa(self.contexto, self.usuario, self.intencao, self.atividade, self.resposta)
+        return sq.sequencia_completa(self.contexto, self.usuario, self.intencao, self.atividade, self.resposta,
+                                     self.ficha)
 
     def como_texto(self) -> Dict[str, str]:
         return {"contexto": " ".join(self.contexto), "usuario": " ".join(self.usuario), "intencao": self.intencao,
@@ -91,14 +96,37 @@ def _lista_de_textos(valor, onde: str) -> None:
         raise ValueError(f"gramática: '{onde}' precisa ser uma lista não vazia de textos")
 
 
+def _validar_memoria(m) -> None:
+    if not isinstance(m, dict):
+        raise ValueError("gramática: falta a seção 'memoria'")
+    for chave in ("oque", "oque_teste", "materias", "materias_teste", "professores", "professores_teste",
+                  "plano_verbos", "plano_padroes", "ensinar_prof", "ensinar_aula", "semana_geral", "semana_dia",
+                  "perguntar_materia", "perguntar_geral", "resposta_plano", "resposta_ensinar", "resposta_consulta"):
+        _lista_de_textos(m.get(chave), f"memoria.{chave}")
+    for treino, teste in (("oque", "oque_teste"), ("materias", "materias_teste"), ("professores", "professores_teste")):
+        if set(m[treino]) & set(m[teste]):
+            raise ValueError(f"gramática: 'memoria.{teste}' não pode repetir itens de 'memoria.{treino}'")
+    exigidos = {"plano_padroes": ("{quando}", "{verbo}", "{oque}"), "ensinar_prof": ("{materia}", "{prof}"),
+                "ensinar_aula": ("{materia}", "{quando}"), "semana_dia": ("{dia}",), "perguntar_materia": ("{materia}",),
+                "resposta_plano": (c.MARCADOR_EVENTO,), "resposta_ensinar": (c.MARCADOR_FATO,),
+                "resposta_consulta": (c.MARCADOR_INFO,)}
+    for chave, campos in exigidos.items():
+        for frase in m[chave]:
+            if not all(x in frase for x in campos):
+                raise ValueError(f"gramática: 'memoria.{chave}' precisa de {campos} em {frase!r}")
+    if set(m.get("dias", {})) != set(c.DIAS) or set(m.get("periodos", {})) != set(c.PERIODOS_FICHA):
+        raise ValueError("gramática: 'memoria.dias' e 'memoria.periodos' precisam de todos os dias e períodos")
+
+
 def validar_gramatica(g, atividades: Sequence[str]) -> None:
     """Confere o arquivo da gramática; ValueError em português diz exatamente o que falta."""
     if not isinstance(g, dict) or not isinstance(g.get("usuario"), dict) or not isinstance(g.get("resposta"), dict):
         raise ValueError("gramática: faltam as seções 'usuario' e 'resposta'")
     u, r = g["usuario"], g["resposta"]
     for intencao in c.INTENCOES:
-        if intencao != "relato":
+        if intencao != "relato" and intencao not in MEMORIA:
             _lista_de_textos(u.get(intencao), f"usuario.{intencao}")
+    _validar_memoria(g.get("memoria"))
     _lista_de_textos(u.get("desconhecida_teste"), "usuario.desconhecida_teste")
     repetidas = set(u["desconhecida"]) & set(u["desconhecida_teste"])
     if repetidas:
@@ -275,6 +303,10 @@ def compor_resposta(rng: random.Random, g: dict, intencao: str, ctx: c.Contexto,
     """Texto da resposta (com marcadores) para a intenção, o contexto e a atividade."""
     r = g["resposta"]
     esta = _esta(g, atividade)
+    if intencao in MEMORIA:
+        m = g["memoria"]
+        chave = {"plano": "resposta_plano", "ensinar": "resposta_ensinar"}.get(intencao, "resposta_consulta")
+        return _pick(rng, m[chave])
     if intencao == "relato":
         frases = [_pick(rng, r["abertura_relato"]).format(esta=esta)] + _bloco_ambiente(rng, g, ctx)
         if not _sem_dados(ctx):
@@ -363,6 +395,113 @@ def compor_fala(rng: random.Random, g: dict, intencao: str, atividade: str, part
     return texto
 
 
+def _quando(rng: random.Random, m: dict, recorrente: bool) -> Tuple[str, List[str]]:
+    """Texto de QUANDO e a parte da ficha correspondente, na ordem canônica: dia, rep, período, hora."""
+    dia_txt = lambda d: _pick(rng, m["dias"][d])                                           # noqa: E731
+    todo = lambda d: "todo" if d in ("sab", "dom") else "toda"                              # noqa: E731
+    no = lambda d: "no" if d in ("sab", "dom") else "na"                                    # noqa: E731
+    per = rng.choice(c.PERIODOS_FICHA)
+    hora = rng.choice((7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21))
+    hora_txt = _pick(rng, (f"as {hora}h", f"as {hora} horas", f"as {hora}"))
+    if recorrente:
+        d = rng.choice(c.DIAS)
+        forma = rng.random()
+        if forma < 0.35:
+            return f"{todo(d)} {dia_txt(d)}", [f"f_dia_{d}", "f_rep"]
+        if forma < 0.7:
+            return f"{_pick(rng, (todo(d), no(d)))} {dia_txt(d)} {_pick(rng, m['periodos'][per])}", \
+                [f"f_dia_{d}", "f_rep", f"f_per_{per}"]
+        return f"{_pick(rng, (todo(d), no(d)))} {dia_txt(d)} {hora_txt}", [f"f_dia_{d}", "f_rep", f"f_h_{hora}"]
+    forma = rng.random()
+    if forma < 0.2:
+        return _pick(rng, ("mais tarde", "daqui a pouco", "hoje", "depois")), ["f_dia_hoje"]
+    if forma < 0.4:
+        return f"hoje {_pick(rng, m['periodos'][per])}", ["f_dia_hoje", f"f_per_{per}"]
+    if forma < 0.55:
+        base = "amanha"
+        return (base, ["f_dia_amanha"]) if rng.random() < 0.4 else \
+            (f"{base} {_pick(rng, m['periodos'][per])}", ["f_dia_amanha", f"f_per_{per}"])
+    if forma < 0.8:
+        d = rng.choice(c.DIAS)
+        txt = f"{_pick(rng, ('', no(d) + ' '))}{dia_txt(d)}"
+        return (txt, [f"f_dia_{d}"]) if rng.random() < 0.4 else \
+            (f"{txt} {_pick(rng, m['periodos'][per])}", [f"f_dia_{d}", f"f_per_{per}"])
+    dia = _pick(rng, (("hoje", "f_dia_hoje"), ("amanha", "f_dia_amanha"), ("", "f_dia_hoje")))
+    return f"{dia[0]} {hora_txt}".strip(), [dia[1], f"f_h_{hora}"]
+
+
+def _posicoes(tokens: Sequence[str], pedaco: Sequence[str]) -> Optional[List[int]]:
+    """Posições da ÚLTIMA ocorrência de `pedaco` dentro de `tokens` (None se não estiver)."""
+    n = len(pedaco)
+    for i in range(len(tokens) - n, -1, -1):
+        if list(tokens[i:i + n]) == list(pedaco):
+            return list(range(i, i + n))
+    return None
+
+
+def compor_memoria(rng: random.Random, g: dict, intencao: str, parte: str = "treino") -> Tuple[List[str], List[str]]:
+    """(palavras da pessoa, ficha) para plano/ensinar/semana/perguntar_fato. Nos ponteiros, <cN> = N-ésima palavra."""
+    m = g["memoria"]
+    sufixo = "_teste" if parte == "teste" else ""
+    for _ in range(12):
+        slots: List[Tuple[str, str]] = []          # (campo da ficha, valor)
+        tempo: List[str] = []
+        if intencao == "plano":
+            quando, tempo = _quando(rng, m, recorrente=False)
+            oque = _pick(rng, m["oque" + sufixo])
+            texto = _pick(rng, m["plano_padroes"]).format(quando=quando, verbo=_pick(rng, m["plano_verbos"]), oque=oque)
+            slots = [("f_oque", oque)]
+        elif intencao == "ensinar":
+            materia = _pick(rng, m["materias" + sufixo])
+            if rng.random() < 0.55:
+                prof = _pick(rng, m["professores" + sufixo])
+                texto = _pick(rng, m["ensinar_prof"]).format(materia=materia, prof=prof)
+                slots = [("f_materia", materia), ("f_prof", prof)]
+            else:
+                quando, tempo = _quando(rng, m, recorrente=True)
+                texto = _pick(rng, m["ensinar_aula"]).format(materia=materia, quando=quando)
+                slots = [("f_materia", materia)]
+        elif intencao == "semana":
+            if rng.random() < 0.5:
+                texto = _pick(rng, m["semana_geral"])
+            else:
+                d = rng.choice(("hoje", "amanha") + c.DIAS)
+                artigo = "no " if d in ("sab", "dom") else "na "
+                dia_txt = d if d in ("hoje", "amanha") else _pick(rng, ("", artigo)) + _pick(rng, m["dias"][d])
+                texto = _pick(rng, m["semana_dia"]).format(dia=dia_txt.strip())
+                tempo = [f"f_dia_{d}"]
+        elif intencao == "perguntar_fato":
+            if rng.random() < 0.6:
+                materia = _pick(rng, m["materias" + sufixo])
+                texto = _pick(rng, m["perguntar_materia"]).format(materia=materia)
+                slots = [("f_materia", materia)]
+            else:
+                texto = _pick(rng, m["perguntar_geral"])
+        else:
+            raise ValueError(f"intenção sem memória: {intencao}")
+        if rng.random() < 0.1:
+            texto = _pick(rng, ("oi ", "aura ", "ola ")) + texto
+        if intencao in PERGUNTAS and rng.random() < P_PERGUNTA:
+            texto += "?"
+        fala = tx.tokens_usuario(texto)
+        ficha = list(tempo)
+        ok = True
+        for campo, valor in slots:
+            pos = _posicoes(fala, tx.tokens_usuario(valor))
+            if pos is None:
+                ok = False
+                break
+            ficha += [campo] + [c.COPIAS[i] for i in pos]
+        if ok and len(ficha) <= c.MAX_FICHA:
+            if parte == "treino" and slots and rng.random() < P_UNK_NOME:
+                for campo, valor in slots:
+                    for i in _posicoes(fala, tx.tokens_usuario(valor)) or ():
+                        if fala[i] not in tx.PALAVRAS_VAZIAS:
+                            fala[i] = tx.DESCONHECIDA
+            return fala, ficha
+    raise ValueError(f"não consegui montar uma frase de {intencao} que caiba em {tx.MAX_TOKENS_USUARIO} palavras")
+
+
 # ======================================================================================
 # Exemplos e corpus
 # ======================================================================================
@@ -424,12 +563,16 @@ def gerar_exemplo(rng: random.Random, g: dict, ctx: c.Contexto, atividade_agora:
         else:
             atividade = _pick(rng, relatos_possiveis)
     for _ in range(8):                       # frases longas demais são sorteadas de novo
-        fala = tx.tokens_usuario(compor_fala(rng, g, intencao, atividade, parte))
-        if parte == "treino":
-            fala = mascarar_desconhecidas(rng, fala, intencao)
+        ficha: List[str] = []
+        if intencao in MEMORIA:
+            fala, ficha = compor_memoria(rng, g, intencao, parte)
+        else:
+            fala = tx.tokens_usuario(compor_fala(rng, g, intencao, atividade, parte))
+            if parte == "treino":
+                fala = mascarar_desconhecidas(rng, fala, intencao)
         resposta = tx.tokens_resposta(compor_resposta(rng, g, intencao, ctx, atividade))
         if len(resposta) <= sq.MAX_RESPOSTA:
-            return Exemplo(ts, ctx.tokens, tuple(fala), intencao, atividade, tuple(resposta), origem)
+            return Exemplo(ts, ctx.tokens, tuple(fala), intencao, atividade, tuple(resposta), origem, tuple(ficha))
     raise ValueError(f"não consegui gerar resposta curta para a intenção {intencao!r}; encurte as frases da gramática")
 
 
@@ -439,6 +582,7 @@ def _dt_cobertura(dia: int, hora: int, minuto: int) -> datetime:
 
 
 def construir_corpus(leituras, cfg: dict, rotina: ro.Rotina, g: dict, relatos: Sequence[Tuple[int, str]] = (),
+                     conversas: Sequence[dict] = (),
                      semente: int = 42, n_treino: int = 6000, n_validacao: int = 600, n_teste: int = 600,
                      n_cobertura: int = 3000, fracoes: Tuple[float, float] = (0.70, 0.15),
                      minimo_por_parte: int = 30) -> Dict[str, List[Exemplo]]:
@@ -510,7 +654,63 @@ def construir_corpus(leituras, cfg: dict, rotina: ro.Rotina, g: dict, relatos: S
         parte = parte_de(ts) if ts >= t0 else "treino"
         for _ in range(3):
             corpus[parte].append(gerar_exemplo(rng, g, ctx, slug, possiveis, "relato", ts, "relato", slug, parte))
+    # Conversas CONFIRMADAS pela pessoa (memória): a frase real dela, com a ficha confirmada, entra no TREINO.
+    rng = random.Random(f"{semente}:conversas")
+    for conv in conversas:
+        ex = exemplo_de_conversa(rng, g, conv, cfg, rotina)
+        if ex is not None:
+            corpus["treino"].extend([ex] * 3)
     return corpus
+
+
+INTENCAO_DO_TIPO = {"eventos": "plano", "professores": "ensinar", "aulas": "ensinar"}
+
+
+def conversa_valida(conv) -> bool:
+    """Frase + tipo + ficha coerentes (ponteiros só para palavras que existem). Usado no PROCESSED e no corpus."""
+    if not isinstance(conv, dict) or conv.get("tipo") not in INTENCAO_DO_TIPO or not isinstance(conv.get("fala"), str):
+        return False
+    fala, ficha = tx.tokens_usuario(conv["fala"]), conv.get("ficha")
+    if not fala or not isinstance(ficha, list) or not ficha or len(ficha) > c.MAX_FICHA:
+        return False
+    return all(t in c.FICHA_TOKENS and (t not in c.COPIAS or c.COPIAS.index(t) < len(fala)) for t in ficha)
+
+
+def exemplo_de_conversa(rng: random.Random, g: dict, conv: dict, cfg: dict, rotina: ro.Rotina) -> Optional[Exemplo]:
+    if not conversa_valida(conv):
+        return None
+    ts = conv.get("ts") if isinstance(conv.get("ts"), int) else None
+    dt = datetime.fromtimestamp(ts, tz=ro.FUSO_LOCAL) if ts else datetime(2026, 11, 23, 12, tzinfo=ro.FUSO_LOCAL)
+    atividade, _ = ro.atividade_efetiva(rotina, [], dt)
+    ctx = c.construir(dt.weekday(), dt.hour, None, None, None, None, cfg)
+    intencao = INTENCAO_DO_TIPO[conv["tipo"]]
+    resposta = tx.tokens_resposta(compor_resposta(rng, g, intencao, ctx, atividade))
+    return Exemplo(ts, ctx.tokens, tuple(tx.tokens_usuario(conv["fala"])), intencao, atividade, tuple(resposta),
+                   "conversa", tuple(conv["ficha"]))
+
+
+def salvar_jsonl(exemplos: Iterable[Exemplo], caminho) -> None:
+    """Camada CURATED: um exemplo por linha, em JSON (legível e versionável pelo DVC)."""
+    with open(caminho, "w", encoding="utf-8", newline="\n") as f:
+        for e in exemplos:
+            f.write(json.dumps({"ts": e.ts, "contexto": list(e.contexto), "usuario": list(e.usuario),
+                                "intencao": e.intencao, "atividade": e.atividade, "resposta": list(e.resposta),
+                                "origem": e.origem, "ficha": list(e.ficha)}, ensure_ascii=False) + "\n")
+
+
+def ler_jsonl(caminho) -> List[Exemplo]:
+    exemplos = []
+    with open(caminho, encoding="utf-8") as f:
+        for n, linha in enumerate(f, 1):
+            if not linha.strip():
+                continue
+            try:
+                d = json.loads(linha)
+                exemplos.append(Exemplo(d["ts"], tuple(d["contexto"]), tuple(d["usuario"]), d["intencao"],
+                                        d["atividade"], tuple(d["resposta"]), d["origem"], tuple(d.get("ficha", ()))))
+            except (ValueError, KeyError, TypeError) as e:
+                raise ValueError(f"{caminho}: linha {n} inválida ({e})") from None
+    return exemplos
 
 
 def palavras_do_corpus(exemplos: Iterable[Exemplo]) -> Tuple[set, set]:
