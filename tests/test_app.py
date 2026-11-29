@@ -801,3 +801,93 @@ def test_main_sobe_o_uvicorn_so_em_localhost(monkeypatch):
     A.main()
     assert chamadas == [(("servidor.app:app",), {"host": "127.0.0.1", "port": 8000}),
                         (("servidor.app:app",), {"host": "127.0.0.1", "port": 9100})]
+
+
+# ======================================================================================
+# Reforços (mutação): constantes documentadas, mensagens de status e erros fora das rotas
+# ======================================================================================
+def test_limites_documentados():
+    assert A.MAX_CORPO == 8192 and A.MAX_TEXTO == 1000 and A.SENHA_MIN == 8
+
+
+@pytest.mark.parametrize("status,msg", [(404, A.M_NAO_ENCONTRADO), (405, A.M_METODO), (400, "Pedido não aceito."),
+                                        (413, "Pedido não aceito."), (499, "Pedido não aceito."), (500, A.M_INTERNO),
+                                        (503, A.M_INTERNO)])
+def test_mensagem_padrao_por_status(status, msg):
+    assert A._resposta_padrao_http(status) == msg
+
+
+def test_relogio_antes_de_1970_mais_validade_nao_derruba_o_estado():
+    muito_cedo = datetime(1970, 1, 1, 1, 0, tzinfo=ro.FUSO_LOCAL)       # timestamp 14400 s - 4 h = 0; um pouco antes seria negativo
+    for relogio in (muito_cedo, datetime(1970, 1, 1, 0, 30, tzinfo=ro.FUSO_LOCAL)):
+        c, banco = montar(relogio=lambda r=relogio: r)
+        assert c.get("/estado", headers=AUTH).status_code == 200
+        assert banco.chamadas[1][2]["startAt"] == '"0"'
+
+
+def test_erro_ao_montar_a_resposta_fora_do_firebase_tambem_da_500_generico():
+    def com_nan(texto, estado, cfg):
+        return {"resposta": float("nan"), "origem_resposta": "provisorio", "incerteza": "", "intencao": "x"}
+    c, _ = montar(responder=com_nan)
+    r = perguntar(c, "oi")
+    assert r.status_code == 500 and corpo_json(r) == {"detalhe": A.M_INTERNO}
+    assert r.headers["cache-control"] == "no-store"
+
+
+def test_validade_do_aviso_vem_da_rotina_e_nao_de_um_numero_fixo():
+    for horas in (1, 6):
+        rotina = carregar_rotina({"aviso_validade_h": horas, "blocos": [bloco("dom", "08:00", "09:00", "descanso")]})
+        c, banco = montar(rotina=rotina)
+        c.get("/estado", headers=AUTH)
+        assert banco.chamadas[1][2]["startAt"] == f'"{TS - horas * 3600}"'
+
+
+@pytest.mark.parametrize("anunciado", [b"-1", b"1e3", b"abc", b"", b"  ", b"99999999999999999999999"])
+def test_content_length_estranho_nunca_da_erro_de_servidor(anunciado):
+    c, _ = montar()
+    r = c.post("/perguntar", headers={**AUTH, "Content-Length": anunciado}, content=b'{"texto": "calor"}')
+    assert r.status_code < 500
+
+
+def _status_via_asgi(cabecalho_content_length: bytes, corpo: bytes = b'{"texto": "calor"}') -> int:
+    """Chama o app direto pelo protocolo ASGI, com bytes de cabeçalho que o cliente HTTP de teste não deixa mandar."""
+    import asyncio
+    cabecalhos = [(b"authorization", AUTH["Authorization"].encode()), (b"content-length", cabecalho_content_length)]
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+             "path": "/perguntar", "raw_path": b"/perguntar", "query_string": b"", "headers": cabecalhos,
+             "client": ("teste", 1), "server": ("teste", 80)}
+    mensagens, entregue = [], []
+
+    async def receive():
+        if not entregue:
+            entregue.append(1)
+            return {"type": "http.request", "body": corpo, "more_body": False}
+        return {"type": "http.disconnect"}
+
+    async def send(mensagem):
+        mensagens.append(mensagem)
+    asyncio.run(A.criar_app(senha=SENHA, cfg=CFG, rotina=ROTINA, relogio=lambda: AGORA,
+                            firebase=ClienteFirebase(API_KEY, EMAIL, SENHA_FB, "x.firebaseio.com", http=Banco(),
+                                                     relogio=lambda: float(TS)))(scope, receive, send))
+    return next(m["status"] for m in mensagens if m["type"] == "http.response.start")
+
+
+@pytest.mark.parametrize("anunciado", ["²".encode("latin-1"), b"\xd9\xa3", b"\xb9", "٣".encode("utf-8"), b"1\xb2"])
+def test_content_length_com_digitos_nao_ascii_nao_derruba_o_servidor(anunciado):
+    assert _status_via_asgi(anunciado) < 500
+
+
+def test_content_length_acima_do_limite_e_recusado_antes_de_ler_o_corpo():
+    assert _status_via_asgi(str(A.MAX_CORPO + 1).encode()) == 413          # o corpo real tem 18 bytes: só o cabeçalho acusa
+    assert _status_via_asgi(str(A.MAX_CORPO).encode()) == 200
+
+
+def test_json_que_estoura_a_recursao_da_422(monkeypatch):
+    import types
+
+    def estoura(_):
+        raise RecursionError("fundo demais")
+    monkeypatch.setattr(A, "json", types.SimpleNamespace(loads=estoura, dumps=json.dumps))
+    c, _ = montar()
+    r = c.post("/perguntar", headers=AUTH, content=b"[]")
+    assert r.status_code == 422 and corpo_json(r) == {"detalhe": A.M_JSON}
