@@ -184,3 +184,50 @@ def test_pesos_estragados_usam_as_regras(pasta_treinada, tmp_path):
 def test_padrao_sem_pasta_no_repositorio_responde_pelas_regras():
     r = rm.ResponderPadrao(RAIZ / "pasta_que_nao_existe")("oi", estado(), CFG)
     assert r["origem_resposta"] == rr.ORIGEM
+
+
+# ------------------------------------------------------------------ com um modelo de verdade (PyTorch)
+@pytest.fixture(scope="module")
+def pasta_treinada(tmp_path_factory):
+    pytest.importorskip("torch")
+    import math
+    from datetime import datetime, timezone
+    from coleta import rotina as ro
+    from coleta.baixar_firebase import Leitura
+    from ia import treinar as tr
+    t0 = int(datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc).timestamp())
+    leit = [Leitura(t0 + i * 60, 27 + 5 * math.sin(i / 200), 40 + 15 * math.sin(i / 90), int(2000 + 1500 * math.sin(i / 300)))
+            for i in range(48 * 60)]
+    pasta = tmp_path_factory.mktemp("modelo")
+    tr.executar(leit, CFG, ro.ler_rotina(str(RAIZ / "rotina.yaml")), [], pasta, passos=500, lote=32, semente=1,
+                n_embd=64, n_layer=2, n_head=4, dropout=0.0, n_treino=700, n_validacao=120, n_teste=120,
+                n_cobertura=400, n_geracao=10, log=lambda s: None)
+    return pasta
+
+
+def test_modelo_treinado_responde_pergunta_de_umidade(pasta_treinada):
+    padrao = rm.ResponderPadrao(pasta_treinada, semente=3, fallback=regra_de_reserva)
+    r = padrao("como esta a umidade", estado(), CFG)
+    assert r["origem_resposta"] == "modelo" and r["intencao"] == "umidade"
+    assert "40,2" in r["resposta"] and "<" not in r["resposta"]
+
+
+def test_modelo_treinado_entende_relato_e_pede_registro(pasta_treinada):
+    padrao = rm.ResponderPadrao(pasta_treinada, semente=3, fallback=regra_de_reserva)
+    r = padrao("oi estou estudando agora", estado(), CFG)
+    assert r["origem_resposta"] == "modelo" and r["intencao"] == "relato" and r["atividade_estimada"] == "estudo"
+    assert r.get("atividade_relatada") == "estudo"
+
+
+def test_modelo_treinado_nao_inventa_numero_sem_leitura(pasta_treinada):
+    padrao = rm.ResponderPadrao(pasta_treinada, semente=3, fallback=regra_de_reserva)
+    for fala in ("como esta a umidade", "qual a temperatura", "como esta o ambiente", "oi estou estudando agora"):
+        r = padrao(fala, estado(sensor=False), CFG)
+        sem_siglas = r["resposta"].replace("ESP32", "").replace("DHT11", "")   # siglas têm números; valores medidos não podem aparecer
+        assert not any(ch.isdigit() for ch in sem_siglas) and "<" not in r["resposta"], (fala, r["resposta"])
+
+
+def test_mesma_pergunta_mesma_semente_mesma_resposta(pasta_treinada):
+    a = rm.ResponderPadrao(pasta_treinada, semente=9, fallback=regra_de_reserva)("como esta o ambiente", estado(), CFG)
+    b = rm.ResponderPadrao(pasta_treinada, semente=9, fallback=regra_de_reserva)("como esta o ambiente", estado(), CFG)
+    assert a == b
