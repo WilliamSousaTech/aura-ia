@@ -42,7 +42,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from coleta import rotina as ro
 from coleta.baixar_firebase import ErroFirebase
+from datetime import timedelta
+
 from servidor import estado as es
+from servidor import memoria as mem
 from servidor import respostas_regras as rr
 from servidor.firebase_rest import ClienteFirebase
 from servidor.respostas_modelo import ResponderPadrao
@@ -84,6 +87,7 @@ M_TEXTO_VAZIO = "Escreva ou fale uma pergunta."
 M_TEXTO_LONGO = f"A pergunta é longa demais (máximo {MAX_TEXTO} caracteres)."
 M_SEM_ATIVIDADE = 'Envie a atividade no campo "atividade".'
 M_ATIVIDADE = "Atividade desconhecida."
+M_MEMORIA = "Não entendi o que guardar. Tente contar de novo."
 M_NAO_ENCONTRADO = "Não encontrado."
 M_METODO = "Método não permitido nesta rota."
 
@@ -295,7 +299,26 @@ def criar_app(
         leitura = fb.ultima_leitura()
         desde = max(0, int(agora.timestamp() - r.aviso_validade_h * 3600))
         avisos = fb.avisos_recentes(desde, es.atividades_validas(r))
-        return es.montar_estado(leitura, r, avisos, agora, c)
+        estado = es.montar_estado(leitura, r, avisos, agora, c)
+        try:                                   # a memória é um extra: sem ela a Aura continua respondendo
+            memoria = fb.ler_memoria() if hasattr(fb, "ler_memoria") else {}
+        except ErroFirebase as e:
+            logger.warning("memória indisponível: %s", e)
+            memoria = {}
+        hoje = agora.astimezone(ro.FUSO_LOCAL).date()
+        estado["memoria"] = memoria
+        estado["hoje"] = hoje.isoformat()
+        estado["agora_ts"] = int(agora.timestamp())
+        estado["semana_rotina"] = {ro.DIAS[(agora + timedelta(days=k)).weekday()]:
+                                   es.linha_do_dia(r, agora + timedelta(days=k)) for k in range(7)}
+        ctx = estado.get("contexto") or {}
+        if ctx.get("origem") != ro.ORIGEM_AVISO:     # um plano confirmado para agora vale como aviso
+            from ia.contexto import periodo_de_hora
+            slug = mem.atividade_planejada(memoria, hoje, periodo_de_hora(agora.astimezone(ro.FUSO_LOCAL).hour),
+                                           es.atividades_validas(r), rr.nome_atividade)
+            if slug:
+                estado["contexto"] = {**ctx, "atividade": slug, "origem": ro.ORIGEM_AVISO}
+        return estado
 
     def _responder(texto: str) -> dict:
         estado = _estado_atual()
@@ -308,6 +331,15 @@ def criar_app(
                 logger.warning("não foi possível registrar a atividade contada na conversa")
                 resultado["atividade_registrada"] = False
         return resultado
+
+    def _guardar_memoria(proposta: dict, fala: str, ficha: list) -> str:
+        fb = _cliente_firebase()
+        chave = fb.gravar_memoria(proposta["tipo"], proposta["item"])
+        try:
+            fb.registrar_conversa({"fala": fala, "tipo": proposta["tipo"], "item": proposta["item"], "ficha": ficha})
+        except Exception:                      # guardar para o treino é um extra
+            logger.warning("não foi possível guardar a conversa confirmada")
+        return chave
 
     def _registrar(atividade: str) -> bool:
         validas = es.atividades_validas(_rotina())
@@ -358,6 +390,23 @@ def criar_app(
         if len(texto) > MAX_TEXTO:
             raise _Falha(422, M_TEXTO_LONGO)
         return _resposta_json(await _bloqueante(_responder, texto))
+
+    @app.post("/memoria")
+    async def memoria(request: Request):
+        """Grava o que a pessoa CONFIRMOU (plano, professor ou aula) e guarda a frase para o próximo treino."""
+        _autorizar(request)
+        dados = await _ler_json(request)
+        try:
+            limpo = mem.validar(dados.get("proposta") if isinstance(dados, dict) else None)
+        except ValueError:
+            raise _Falha(422, M_MEMORIA) from None
+        fala = dados.get("fala") if isinstance(dados.get("fala"), str) else ""
+        ficha = dados.get("ficha")
+        from ia.contexto import FICHA_TOKENS, MAX_FICHA
+        if not (isinstance(ficha, list) and len(ficha) <= MAX_FICHA and all(t in FICHA_TOKENS for t in ficha)):
+            ficha = []                         # ficha estranha: guarda a memória, mas a frase não vira treino
+        chave = await _bloqueante(_guardar_memoria, limpo, fala[:MAX_TEXTO], ficha)
+        return _resposta_json({"ok": True, "id": chave})
 
     @app.post("/atividade")
     async def atividade(request: Request):

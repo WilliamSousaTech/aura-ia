@@ -53,6 +53,7 @@ class Banco:
 
     def __init__(self):
         self.leituras, self.atividades, self.chamadas, self.logins = {}, {}, [], 0
+        self.memoria, self.conversas = {}, {}
         self.falha = None            # exceção a levantar, ou "http500"
         self.falha_so_em = None      # "leituras" | "atividades": limita a falha a essa pasta
 
@@ -71,7 +72,14 @@ class Banco:
         if metodo == "PUT":
             self.atividades[pasta[1]] = json.loads(corpo)
             return 200, corpo.decode()
-        base = {"leituras": self.leituras, "atividades": self.atividades}[pasta[0]]
+        if metodo == "POST":
+            destino = self.memoria.setdefault(pasta[1], {}) if pasta[0] == "memoria" else self.conversas
+            chave = f"-N{len(destino):04d}"
+            destino[chave] = json.loads(corpo)
+            return 200, json.dumps({"name": chave})
+        if pasta[0] == "memoria":
+            return 200, json.dumps(self.memoria or None)
+        base = {"leituras": self.leituras, "atividades": self.atividades, "conversas": self.conversas}[pasta[0]]
         chaves = sorted(base)
         if "startAt" in q:
             chaves = [k for k in chaves if k >= json.loads(q["startAt"][0])]
@@ -317,8 +325,11 @@ def test_estado_igual_ao_montar_estado():
     banco.poe_aviso(600, "estudo")
     r = c.get("/estado", headers=AUTH)
     esperado = es.montar_estado(Leitura(TS - 20, 27.4, 52.0, 2000), ROTINA, [(TS - 600, "estudo")], AGORA, CFG)
-    assert r.status_code == 200 and corpo_json(r) == json.loads(json.dumps(esperado))
-    assert set(r.json()) == {"leitura", "contexto", "linha_do_dia", "atividades", "aviso"}
+    corpo = corpo_json(r)
+    assert r.status_code == 200 and {k: corpo[k] for k in esperado} == json.loads(json.dumps(esperado))
+    assert set(r.json()) == {"leitura", "contexto", "linha_do_dia", "atividades", "aviso", "memoria", "hoje",
+                             "agora_ts", "semana_rotina"}
+    assert corpo["memoria"] == {} and corpo["hoje"] == AGORA.date().isoformat() and len(corpo["semana_rotina"]) == 7
     assert r.json()["contexto"]["atividade"] == "estudo" and r.json()["contexto"]["origem"] == "aviso"
 
 
@@ -338,7 +349,8 @@ def test_estado_usa_o_relogio_injetado():
 def test_estado_pede_so_os_avisos_da_validade_da_rotina():
     c, banco = montar()
     c.get("/estado", headers=AUTH)
-    leitura, avisos = banco.chamadas
+    leitura, avisos, memoria = banco.chamadas
+    assert memoria[1] == ["memoria"]
     assert leitura[1] == ["leituras"] and leitura[2]["limitToLast"] == "5"
     assert avisos[1] == ["atividades"] and avisos[2]["startAt"] == f'"{TS - 4 * 3600}"'
 
@@ -363,7 +375,7 @@ def test_o_token_do_firebase_e_reaproveitado_entre_pedidos():
     c, banco = montar()
     for _ in range(3):
         assert c.get("/estado", headers=AUTH).status_code == 200
-    assert banco.logins == 1 and len(banco.chamadas) == 6
+    assert banco.logins == 1 and len(banco.chamadas) == 9          # leituras + avisos + memória, 3 vezes
 
 
 @pytest.mark.parametrize("so_em", [None, "leituras", "atividades"])
@@ -562,7 +574,8 @@ def test_responder_injetado_recebe_texto_estado_e_config():
     r = perguntar(c, "  Olá?  ")
     assert corpo_json(r) == {"resposta": "oi do modelo", "origem_resposta": "modelo", "incerteza": "teste", "intencao": "x"}
     texto, estado, cfg = vistos[0]
-    assert texto == "  Olá?  " and cfg is CFG and set(estado) == {"leitura", "contexto", "linha_do_dia", "atividades", "aviso"}
+    assert texto == "  Olá?  " and cfg is CFG and set(estado) == {"leitura", "contexto", "linha_do_dia", "atividades",
+                                                                  "aviso", "memoria", "hoje", "agora_ts", "semana_rotina"}
     assert estado["leitura"]["temp_c"] == 27.4
 
 
@@ -944,3 +957,57 @@ def test_o_app_do_modulo_usa_o_responder_padrao_com_modelo_e_reserva():
     assert isinstance(A.app, FastAPI)
     # o responder padrão do módulo é criado sem ler arquivo nenhum
     assert ResponderPadrao()._responder is None
+
+
+
+# ======================================================================================
+# Memória da Aura (versão 3)
+# ======================================================================================
+PROPOSTA = {"tipo": "professores", "item": {"materia": "MLOps", "prof": "Gabriel"}}
+
+
+def test_memoria_confirmada_e_gravada_e_vira_conversa_de_treino():
+    c, banco = montar()
+    r = c.post("/memoria", headers=AUTH, json={"proposta": PROPOSTA, "fala": "meu professor de MLOps é o Gabriel",
+                                               "ficha": ["f_materia", "<c3>", "f_prof", "<c6>", "nao_existe"]})
+    assert r.status_code == 200 and r.json()["ok"] is True
+    guardado = list(banco.memoria["professores"].values())[0]
+    assert guardado["materia"] == "MLOps" and guardado["prof"] == "Gabriel" and guardado["criado_ts"] == TS
+    conversa = list(banco.conversas.values())[0]
+    assert conversa["fala"].startswith("meu professor") and conversa["tipo"] == "professores"
+    assert conversa["ficha"] == []                     # ficha com token estranho não vira treino
+
+
+@pytest.mark.parametrize("corpo", [{}, {"proposta": {"tipo": "senhas", "item": {}}},
+                                   {"proposta": {"tipo": "professores", "item": {"materia": "<script>", "prof": "x"}}},
+                                   {"proposta": {"tipo": "eventos", "item": {"oque": "igreja", "data": "ontem"}}},
+                                   {"proposta": {"tipo": "aulas", "item": {"materia": "Cálculo", "dia": "xx"}}}])
+def test_memoria_invalida_e_recusada_sem_gravar(corpo):
+    c, banco = montar()
+    r = c.post("/memoria", headers=AUTH, json=corpo)
+    assert r.status_code == 422 and corpo_json(r) == {"detalhe": A.M_MEMORIA} and banco.memoria == {}
+
+
+def test_memoria_exige_senha():
+    c, banco = montar()
+    assert c.post("/memoria", json={"proposta": PROPOSTA}).status_code == 401 and banco.memoria == {}
+
+
+def test_estado_traz_a_memoria_e_plano_para_agora_vira_aviso():
+    c, banco = montar()
+    hoje = AGORA.date().isoformat()
+    from ia.contexto import periodo_de_hora
+    periodo = periodo_de_hora(AGORA.hour)
+    if periodo == "madrugada":
+        pytest.skip("o relógio dos testes está de madrugada")
+    banco.memoria = {"eventos": {"-a": {"oque": "academia", "data": hoje, "periodo": periodo, "hora": None}}}
+    e = c.get("/estado", headers=AUTH).json()
+    assert e["memoria"]["eventos"]["-a"]["oque"] == "academia"
+    assert e["contexto"]["atividade"] == "academia" and e["contexto"]["origem"] == "aviso"
+
+
+def test_memoria_fora_do_ar_nao_derruba_o_estado():
+    c, banco = montar()
+    banco.falha, banco.falha_so_em = "http500", "memoria"
+    r = c.get("/estado", headers=AUTH)
+    assert r.status_code == 200 and r.json()["memoria"] == {}

@@ -189,3 +189,32 @@ class ClienteFirebase:
         if not isinstance(dados, dict) or dados.get("atividade") != atividade:
             raise ErroFirebase("o Firebase não confirmou a gravação do aviso")
         return ts
+
+    # ----------------------------------------------------------------------------------
+    # Memória da Aura (versão 3)
+    # ----------------------------------------------------------------------------------
+    def ler_memoria(self) -> dict:
+        """Tudo o que a pessoa ensinou ou planejou: {"eventos": {...}, "professores": {...}, "aulas": {...}}."""
+        dados = self._requisitar("GET", "memoria", {}, None, "memória")
+        if dados is None:
+            return {}
+        if not isinstance(dados, dict):
+            raise ErroFirebase("resposta inesperada do Firebase ao ler /memoria")
+        return {k: v for k, v in dados.items() if k in ("eventos", "professores", "aulas") and isinstance(v, dict)}
+
+    def gravar_memoria(self, tipo: str, item: dict) -> str:
+        """Acrescenta um item (já validado) em /memoria/<tipo> e devolve a chave criada pelo Firebase."""
+        if tipo not in ("eventos", "professores", "aulas") or not isinstance(item, dict):
+            raise ValueError("tipo de memória inválido")
+        dados = self._requisitar("POST", f"memoria/{tipo}", {}, {**item, "criado_ts": int(self._relogio())}, "gravação")
+        if not isinstance(dados, dict) or not isinstance(dados.get("name"), str):
+            raise ErroFirebase("o Firebase não confirmou a gravação da memória")
+        return dados["name"]
+
+    def registrar_conversa(self, registro: dict) -> None:
+        """Guarda uma conversa CONFIRMADA pela pessoa (/conversas): vira exemplo no próximo treino."""
+        self._requisitar("POST", "conversas", {}, {**registro, "ts": int(self._relogio())}, "gravação")
+
+    def ler_conversas(self, limite: int = 500) -> List[dict]:
+        dados = self._requisitar("GET", "conversas", {"orderBy": '"$key"', "limitToLast": str(limite)}, None, "conversas")
+        return [v for v in (dados or {}).values() if isinstance(v, dict)] if isinstance(dados, dict) else []
