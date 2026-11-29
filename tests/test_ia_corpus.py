@@ -299,3 +299,24 @@ def test_ler_relatos_csv(tmp_path):
                    encoding="utf-8")
     assert gc.ler_relatos_csv(arq, ATIVS) == [(1700000100, "estudo"), (1700000300, "academia")]
     assert gc.ler_relatos_csv(tmp_path / "nao_existe.csv", ATIVS) == []
+
+
+def test_linha_de_comando_mostra_e_salva(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(RAIZ)
+    csv_leituras = tmp_path / "l.csv"
+    escrever_csv(str(csv_leituras), leituras())
+    saida = tmp_path / "x" / "corpus.jsonl"
+    assert gc.main(["--csv", str(csv_leituras), "--relatos", str(tmp_path / "nao.csv"), "--amostras", "2",
+                    "--saida", str(saida)]) == 0
+    out = capsys.readouterr().out
+    assert "resposta:" in out and "Salvo em" in out
+    linhas = [json.loads(x) for x in saida.read_text(encoding="utf-8").splitlines()]
+    assert {l["parte"] for l in linhas} == set(gc.PARTES) and "resposta" in linhas[0]
+
+
+def test_linha_de_comando_com_poucos_dados_da_erro_claro(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(RAIZ)
+    csv_leituras = tmp_path / "l.csv"
+    escrever_csv(str(csv_leituras), leituras(horas=1)[:20])
+    assert gc.main(["--csv", str(csv_leituras), "--relatos", str(tmp_path / "nao.csv")]) == 1
+    assert "poucas leituras" in capsys.readouterr().err
