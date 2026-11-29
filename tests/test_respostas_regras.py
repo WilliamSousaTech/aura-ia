@@ -550,7 +550,8 @@ def test_saudacao_ensina_o_que_perguntar():
 
 def test_desconhecida_lista_o_que_sabe():
     t = txt("conte uma piada")
-    assert t.startswith("Não entendi") and all(p in t for p in ("temperatura", "umidade", "luz", "rotina"))
+    assert t.startswith("Essa pergunta foge") and "Google" in t
+    assert all(p in t for p in ("temperatura", "umidade", "luz", "rotina"))
 
 
 def test_vazio_pede_pergunta():

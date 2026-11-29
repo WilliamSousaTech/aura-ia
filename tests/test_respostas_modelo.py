@@ -37,7 +37,7 @@ class Falso:
 
 
 def roteiro(fala, intencao, atividade, palavras, eos=True):
-    base = 9 + len(tx.tokens_usuario(fala))          # <bos> + 6 de contexto + <usuario> + fala + <intencao>
+    base = 11 + len(tx.tokens_usuario(fala))         # <bos> + 8 de contexto + <usuario> + fala + <intencao>
     f = {base: f"i_{intencao}", base + 2: atividade if isinstance(atividade, tuple) else f"a_{atividade}"}
     pos = base + 4
     for p in palavras:
@@ -81,7 +81,7 @@ def test_relato_com_confianca_pede_para_registrar_e_mostra_a_atividade():
 def test_relato_com_intencao_pouco_certa_nao_registra():
     fala = "oi estou estudando agora"
     f = roteiro(fala, "relato", "estudo", ["entendi", "."])
-    f[9 + len(tx.tokens_usuario(fala))] = ("i_relato", "i_saudacao")           # 50 % de confiança na intenção: abaixo de 60 %
+    f[11 + len(tx.tokens_usuario(fala))] = ("i_relato", "i_saudacao")           # 50 % de confiança na intenção: abaixo de 60 %
     r = responder_com(f)(fala, estado(), CFG)
     assert r["origem_resposta"] == "modelo" and r["intencao"] == "relato" and "atividade_relatada" not in r
 
@@ -91,7 +91,7 @@ def test_relato_com_intencao_pouco_certa_nao_registra():
 def test_relato_sem_confianca_ou_livre_nao_registra(atividade, motivo):
     fala = "oi estou estudando agora"
     f = roteiro(fala, "relato", "estudo", ["entendi", "."])
-    base = 9 + len(tx.tokens_usuario(fala))
+    base = 11 + len(tx.tokens_usuario(fala))
     f[base + 2] = atividade
     r = responder_com(f)(fala, estado(), CFG)
     assert r["origem_resposta"] == "modelo" and "atividade_relatada" not in r, motivo
@@ -116,14 +116,14 @@ def test_estado_invalido_vai_para_as_regras(est):
 def test_confianca_baixa_na_intencao_vai_para_as_regras():
     fala = "como esta a umidade"
     f = roteiro(fala, "umidade", "estudo", ["a", "umidade", "."])
-    f[9 + len(tx.tokens_usuario(fala))] = ("i_umidade", "i_temperatura", "i_luz")      # 3 intenções empatadas: 33 % cada
+    f[11 + len(tx.tokens_usuario(fala))] = ("i_umidade", "i_temperatura", "i_luz")      # 3 intenções empatadas: 33 % cada
     assert responder_com(f)(fala, estado(), CFG)["resposta"] == "RESERVA"
 
 
 def test_confianca_media_na_intencao_ainda_usa_o_modelo():
     fala = "como esta a umidade"
     f = roteiro(fala, "umidade", "estudo", ["a", "umidade", "."])
-    f[9 + len(tx.tokens_usuario(fala))] = ("i_umidade", "i_temperatura")                # 2 empatadas: 50 %
+    f[11 + len(tx.tokens_usuario(fala))] = ("i_umidade", "i_temperatura")                # 2 empatadas: 50 %
     r = responder_com(f)(fala, estado(), CFG)
     assert r["origem_resposta"] == "modelo" and r["confianca_intencao"] == 0.5
     assert "Não tenho certeza de ter entendido a pergunta (confiança 50 %)" in r["incerteza"]
@@ -199,8 +199,8 @@ def pasta_treinada(tmp_path_factory):
     leit = [Leitura(t0 + i * 60, 27 + 5 * math.sin(i / 200), 40 + 15 * math.sin(i / 90), int(2000 + 1500 * math.sin(i / 300)))
             for i in range(48 * 60)]
     pasta = tmp_path_factory.mktemp("modelo")
-    tr.executar(leit, CFG, ro.ler_rotina(str(RAIZ / "rotina.yaml")), [], pasta, passos=500, lote=32, semente=1,
-                n_embd=64, n_layer=2, n_head=4, dropout=0.0, n_treino=700, n_validacao=120, n_teste=120,
+    tr.executar(leit, CFG, ro.ler_rotina(str(RAIZ / "rotina.yaml")), [], pasta, passos=800, lote=32, semente=1,
+                n_embd=64, n_layer=2, n_head=4, dropout=0.0, n_treino=4000, n_validacao=120, n_teste=120,
                 n_cobertura=400, n_geracao=10, log=lambda s: None)
     return pasta
 
@@ -231,3 +231,34 @@ def test_mesma_pergunta_mesma_semente_mesma_resposta(pasta_treinada):
     a = rm.ResponderPadrao(pasta_treinada, semente=9, fallback=regra_de_reserva)("como esta o ambiente", estado(), CFG)
     b = rm.ResponderPadrao(pasta_treinada, semente=9, fallback=regra_de_reserva)("como esta o ambiente", estado(), CFG)
     assert a == b
+
+
+# ------------------------------------------------------------------ perguntas que não são relato e fora do assunto
+@pytest.mark.parametrize("fala, esperado", [("hoje a noite tenho compromisso?", True), ("o que eu faço amanhã", True),
+                                             ("qual minha proxima atividade", True), ("quando vou para a academia", True),
+                                             ("estou estudando agora", False), ("cheguei na faculdade", False), ("vou para a academia agora", False), ("", False)])
+def test_eh_pergunta(fala, esperado):
+    assert rm.eh_pergunta(fala) is esperado
+
+
+def test_pergunta_com_intencao_de_relato_nunca_registra():
+    fala = "estou estudando agora?"
+    r = responder_com(roteiro(fala, "relato", "estudo", ["entendi", "."]))(fala, estado(), CFG)
+    assert r["origem_resposta"] == "modelo" and "atividade_relatada" not in r
+
+
+def test_frase_quase_toda_desconhecida_vai_para_as_regras():
+    fala = "quem ganhou a copa do mundo de futebol"          # só "a" está no vocabulário de teste
+    assert responder_com(roteiro(fala, "umidade", "estudo", ["a", "umidade", "."]))(fala, estado(), CFG)["resposta"] == "RESERVA"
+
+
+def test_frase_curta_ou_conhecida_nao_dispara_a_rede_de_seguranca():
+    fala = "como esta a umidade"
+    r = responder_com(roteiro(fala, "umidade", "estudo", ["a", "umidade", "."]))(fala, estado(), CFG)
+    assert r["origem_resposta"] == "modelo"
+
+
+def test_pergunta_geral_com_palavras_vazias_conhecidas_ainda_cai_na_rede():
+    fala = "o que e redes neurais"                       # "o", "que", "e" não contam: só "redes" e "neurais"
+    assert responder_com(roteiro(fala, "conselho", "estudo", ["a", "umidade", "."]))(fala, estado(), CFG)["resposta"] == "RESERVA"
+    assert "Google" in rr.responder(fala, estado(), CFG)["resposta"]

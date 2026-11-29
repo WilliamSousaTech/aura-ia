@@ -36,7 +36,20 @@ LIMIAR_REGISTRO = 0.70        # confiança mínima da atividade para registrar
 LIMIAR_AVISO_INTENCAO = 0.70  # abaixo disso a resposta avisa que a confiança na intenção é baixa
 VARIAVEL_PASTA = "MODELO_DIR"
 PASTA_PADRAO = Path(__file__).resolve().parents[1] / "modelo"
-_COM_SENSOR = ("relato", "saudacao", "umidade", "temperatura", "luz", "ambiente", "conselho")
+_COM_SENSOR = ("relato", "saudacao", "umidade", "temperatura", "luz", "ambiente", "conselho", "outro_momento")
+# Uma frase que é PERGUNTA nunca é gravada como relato ("Hoje à noite tenho compromisso?" não é um aviso).
+PALAVRAS_DE_PERGUNTA = frozenset({"tenho", "terei", "qual", "quais", "quando", "como", "onde", "quanto", "quantos",
+                                  "amanha", "ontem", "sera", "devo", "posso", "que", "oque", "porque"})
+LIMIAR_DESCONHECIDAS = 0.6    # se 60 % ou mais das palavras são desconhecidas, a pergunta está fora do assunto
+
+
+def eh_pergunta(fala) -> bool:
+    """`fala` pode ser o texto cru ou a lista de tokens de tx.tokens_usuario."""
+    if isinstance(fala, str):
+        fala = tx.tokens_usuario(fala)
+    fala = list(fala or ())
+    return bool(fala) and (tx.PERGUNTA in fala or any(p in PALAVRAS_DE_PERGUNTA for p in fala[:3]))
+
 _MOSTRA_ATIVIDADE = ("relato", "saudacao", "rotina")
 ResponderFn = Callable[[str, dict, dict], dict]
 
@@ -63,6 +76,9 @@ def criar_responder(modelo: ModeloNumpy, vocab, fallback: ResponderFn = rr.respo
         fala = tx.tokens_usuario(texto)
         if not fala:
             return fallback(texto, estado, cfg)
+        palavras = tx.palavras_de_assunto(fala)        # sem "o", "que", "de"... e sem o "?"
+        if len(palavras) >= 2 and sum(p not in vocab.stoi for p in palavras) / len(palavras) >= LIMIAR_DESCONHECIDAS:
+            return fallback(texto, estado, cfg)      # quase tudo desconhecido: rede de segurança das regras
         try:
             ctx = c.contexto_de_estado(estado, cfg)
             ger = gerador.gerar(ctx.tokens, fala, set(ctx.valores), semente=semente)
@@ -79,7 +95,7 @@ def criar_responder(modelo: ModeloNumpy, vocab, fallback: ResponderFn = rr.respo
                  "intencao": ger.intencao, "atividade_estimada": ger.atividade,
                  "confianca_atividade": round(ger.prob_atividade, 2), "confianca_intencao": round(ger.prob_intencao, 2)}
         if (ger.intencao == "relato" and ger.prob_intencao >= LIMIAR_RELATO and ger.prob_atividade >= LIMIAR_REGISTRO
-                and ger.atividade != "livre"):
+                and ger.atividade != "livre" and not eh_pergunta(fala)):
             saida["atividade_relatada"] = ger.atividade
         return saida
 

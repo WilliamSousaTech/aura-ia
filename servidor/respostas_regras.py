@@ -327,8 +327,8 @@ _TEXTO_HISTORICO = (
 )
 _TEXTO_SAUDACAO = ("Oi! Posso falar da temperatura, da umidade, da luz e da sua rotina. "
                    "Pergunte, por exemplo: \"está calor?\" ou \"o que devo fazer agora?\".")
-_TEXTO_DESCONHECIDA = ("Não entendi bem a pergunta. Nesta versão provisória eu respondo sobre temperatura, "
-                       "umidade, luz, o que fazer agora e a sua rotina.")
+_TEXTO_DESCONHECIDA = ("Essa pergunta foge do que eu sei. Eu só falo do seu ambiente (temperatura, umidade e luz) "
+                       "e da sua rotina. Para assuntos gerais, vale pesquisar no Google.")
 _TEXTO_VAZIO = "Digite ou fale uma pergunta, por exemplo: \"está calor?\"."
 _SENSORES = ("temperatura", "umidade", "luz", "ambiente")
 
