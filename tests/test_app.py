@@ -351,3 +351,91 @@ def test_aviso_vencido_nao_vale_mais():
     banco.poe_aviso(4 * 3600 - 60, "academia")               # 3 h 59 min atrás
     ctx = c.get("/estado", headers=AUTH).json()["contexto"]
     assert (ctx["atividade"], ctx["origem"]) == ("academia", "aviso")
+
+
+def test_aviso_so_com_atividade_valida_conta():
+    c, banco = montar()
+    banco.poe_aviso(60, "hackear")                 # nome válido como texto, mas que nenhum botão nem a rotina conhecem
+    assert c.get("/estado", headers=AUTH).json()["contexto"]["origem"] == "rotina"
+
+
+def test_o_token_do_firebase_e_reaproveitado_entre_pedidos():
+    c, banco = montar()
+    for _ in range(3):
+        assert c.get("/estado", headers=AUTH).status_code == 200
+    assert banco.logins == 1 and len(banco.chamadas) == 6
+
+
+@pytest.mark.parametrize("so_em", [None, "leituras", "atividades"])
+@pytest.mark.parametrize("falha", [ErroFirebase("sem conexão"), "http500"])
+def test_firebase_fora_do_ar_da_503_sem_detalhes(falha, so_em):
+    c, banco = montar()
+    banco.falha, banco.falha_so_em = falha, so_em
+    r = c.get("/estado", headers=AUTH)
+    assert r.status_code == 503 and corpo_json(r) == {"detalhe": A.M_FIREBASE}
+
+
+def test_erro_inesperado_da_500_generico_e_sem_vazar_nada():
+    c, banco = montar()
+    banco.falha = RuntimeError(f"explodiu com {TOKEN} e {SENHA_FB}")
+    r = c.get("/estado", headers=AUTH)
+    assert r.status_code == 500 and corpo_json(r) == {"detalhe": A.M_INTERNO}
+    assert not any(s in r.text or s in str(r.headers) for s in SEGREDOS)
+
+
+def test_firebase_nao_configurado_da_503_e_nao_lista_variaveis():
+    c, _ = montar(firebase=None, env={A.VARIAVEL_SENHA: SENHA})
+    r = c.get("/estado", headers=AUTH)
+    assert r.status_code == 503 and corpo_json(r) == {"detalhe": A.M_SEM_FIREBASE} and "FIREBASE" not in r.text
+
+
+def test_firebase_configurado_so_por_variaveis_de_ambiente(monkeypatch):
+    banco = Banco()
+    banco.poe_leitura()
+    original = ClienteFirebase.de_ambiente.__func__
+    monkeypatch.setattr(ClienteFirebase, "de_ambiente",
+                        classmethod(lambda cls, env=None, http=None, relogio=None: original(cls, env, http=banco, relogio=lambda: float(TS))))
+    env = {A.VARIAVEL_SENHA: SENHA, "FIREBASE_API_KEY": API_KEY, "FIREBASE_EMAIL": EMAIL, "FIREBASE_SENHA": SENHA_FB}
+    c, _ = montar(firebase=None, env=env)
+    r = c.get("/estado", headers=AUTH)
+    assert r.status_code == 200 and r.json()["leitura"]["temp_c"] == 27.4
+
+
+def test_firebase_so_e_construido_uma_vez(monkeypatch):
+    construcoes = []
+    original = ClienteFirebase.de_ambiente.__func__
+    banco = Banco()
+
+    def falso(cls, env=None, http=None, relogio=None):
+        construcoes.append(1)
+        return original(cls, env, http=banco, relogio=lambda: float(TS))
+    monkeypatch.setattr(ClienteFirebase, "de_ambiente", classmethod(falso))
+    env = {A.VARIAVEL_SENHA: SENHA, "FIREBASE_API_KEY": API_KEY, "FIREBASE_EMAIL": EMAIL, "FIREBASE_SENHA": SENHA_FB}
+    c, _ = montar(firebase=None, env=env)
+    for _ in range(3):
+        c.get("/estado", headers=AUTH)
+    assert len(construcoes) == 1 and banco.logins == 1
+
+
+def test_firebase_sem_configuracao_tenta_de_novo_no_pedido_seguinte():
+    env = {A.VARIAVEL_SENHA: SENHA}
+    c, _ = montar(firebase=None, env=env)
+    assert c.get("/estado", headers=AUTH).status_code == 503
+    env.update(FIREBASE_API_KEY=API_KEY, FIREBASE_EMAIL=EMAIL, FIREBASE_SENHA=SENHA_FB)
+    # agora a configuração existe: o cliente é construído (o http de verdade vai falhar sem rede, mas já não é "sem configuração")
+    r = c.get("/estado", headers=AUTH)
+    assert r.json()["detalhe"] != A.M_SEM_FIREBASE
+
+
+# ======================================================================================
+# Configuração (config.yaml e rotina.yaml)
+# ======================================================================================
+def test_config_real_do_projeto_e_valida():
+    cfg = A.carregar_config()
+    assert cfg["temperatura_c"]["limites"] == [26, 31] and cfg["luz"]["invertido"] is False
+
+
+def _yaml(tmp_path, texto):
+    p = tmp_path / "config.yaml"
+    p.write_text(texto, encoding="utf-8")
+    return p
