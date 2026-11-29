@@ -608,3 +608,77 @@ def test_pergunta_com_mil_caracteres_de_dois_bytes_cabe_no_corpo():
 def _com_espacos(total):
     base = b'{"texto":"calor"}'
     return base + b" " * (total - len(base))
+
+
+@pytest.mark.parametrize("total,status", [(A.MAX_CORPO, 200), (A.MAX_CORPO + 1, 413)])
+def test_limite_do_corpo_com_content_length(total, status):
+    c, banco = montar()
+    r = c.post("/perguntar", headers=AUTH, content=_com_espacos(total))
+    assert r.status_code == status
+    if status == 413:
+        assert corpo_json(r) == {"detalhe": A.M_GRANDE} and banco.chamadas == []
+
+
+@pytest.mark.parametrize("total,status", [(A.MAX_CORPO, 200), (A.MAX_CORPO + 1, 413)])
+def test_limite_do_corpo_sem_content_length(total, status):
+    c, _ = montar()
+    corpo = _com_espacos(total)
+    pedacos = (corpo[i:i + 1000] for i in range(0, len(corpo), 1000))          # corpo em pedaços, sem Content-Length
+    r = c.post("/perguntar", headers=AUTH, content=pedacos)
+    assert r.status_code == status
+
+
+def test_content_length_mentiroso_nao_burla_o_limite():
+    c, _ = montar()
+    r = c.post("/perguntar", headers={**AUTH, "Content-Length": "10"}, content=b"")
+    assert r.status_code in (200, 400, 413, 422)             # o servidor/cliente podem recusar antes; nunca 5xx
+    grande = c.post("/perguntar", headers=AUTH, content=b" " * (A.MAX_CORPO * 4))
+    assert grande.status_code == 413
+
+
+def test_pergunta_nao_precisa_de_content_type():
+    c, _ = montar()
+    r = c.post("/perguntar", headers=AUTH, content='{"texto": "Está calor?"}'.encode())
+    assert r.status_code == 200 and r.json()["intencao"] == "temperatura"
+
+
+def test_pergunta_com_acentos_e_emoji():
+    c, _ = montar()
+    assert perguntar(c, "Será que está muito quente aqui? 🥵").json()["intencao"] == "temperatura"
+
+
+@pytest.mark.parametrize("texto", ["<script>alert(1)</script> calor", "{{7*7}} ${jndi:ldap://x} calor", "calor \u202e"])
+def test_pergunta_nunca_volta_na_resposta(texto):
+    c, banco = montar()
+    banco.poe_leitura()
+    r = perguntar(c, texto)
+    assert r.status_code == 200 and "script" not in r.text and "jndi" not in r.text and "7*7" not in r.text
+
+
+def test_erro_de_validacao_nao_repete_o_texto():
+    c, _ = montar()
+    r = perguntar(c, "segredo-do-usuario" * 100)
+    assert r.status_code == 422 and "segredo-do-usuario" not in r.text
+
+
+@pytest.mark.parametrize("falha", [ErroFirebase("fora"), "http500"])
+def test_pergunta_com_firebase_fora_do_ar_da_503(falha):
+    c, banco = montar()
+    banco.falha = falha
+    r = perguntar(c, "Está calor?")
+    assert r.status_code == 503 and corpo_json(r) == {"detalhe": A.M_FIREBASE}
+
+
+def test_erro_do_responder_da_500_generico():
+    def quebrado(texto, estado, cfg):
+        raise RuntimeError(f"bug com {TOKEN}")
+    c, _ = montar(responder=quebrado)
+    r = perguntar(c, "oi")
+    assert r.status_code == 500 and corpo_json(r) == {"detalhe": A.M_INTERNO} and TOKEN not in r.text
+
+
+# ======================================================================================
+# POST /atividade
+# ======================================================================================
+def avisar(c, atividade, headers=AUTH):
+    return c.post("/atividade", headers=headers, content=json.dumps({"atividade": atividade}).encode())
