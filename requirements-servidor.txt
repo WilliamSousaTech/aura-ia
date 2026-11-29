@@ -1,0 +1,6 @@
+# Só o que o servidor precisa para responder (sem PyTorch: o modelo roda em NumPy).
+# Usado por Dockerfile.servidor e pela publicação na Vercel.
+pyyaml>=6.0
+numpy>=1.24
+fastapi>=0.110
+uvicorn>=0.29

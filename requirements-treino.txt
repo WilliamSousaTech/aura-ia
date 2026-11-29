@@ -1,0 +1,5 @@
+# Só o que o TREINO precisa (usado por Dockerfile.treino). PyTorch na versão para CPU.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.1
+numpy>=1.24
+pyyaml>=6.0
