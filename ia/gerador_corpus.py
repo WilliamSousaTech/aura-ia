@@ -239,3 +239,71 @@ def _bloco_variavel(rng: random.Random, g: dict, ctx: c.Contexto, tipo: str) -> 
 def _saudacao_hora(rng: random.Random, g: dict, hora: int) -> str:
     parte = "manha" if hora < 12 else "tarde" if hora < 18 else "noite"
     return _pick(rng, g["resposta"]["saudacao_hora"][parte])
+
+
+def compor_resposta(rng: random.Random, g: dict, intencao: str, ctx: c.Contexto, atividade: str) -> str:
+    """Texto da resposta (com marcadores) para a intenção, o contexto e a atividade."""
+    r = g["resposta"]
+    esta = _esta(g, atividade)
+    if intencao == "relato":
+        frases = [_pick(rng, r["abertura_relato"]).format(esta=esta)] + _bloco_ambiente(rng, g, ctx)
+        if not _sem_dados(ctx):
+            frases.append(_frase_acoes(rng, g, _ids_gerais(ctx)))
+        frases.append(_fecho(rng, g, atividade))
+    elif intencao == "saudacao":
+        frases = [_saudacao_hora(rng, g, ctx.hora), _pick(rng, r["rotina_frase"]).format(esta=esta)]
+        frases += _bloco_ambiente(rng, g, ctx)
+    elif intencao == "umidade":
+        frases = _bloco_variavel(rng, g, ctx, "umid")
+    elif intencao == "temperatura":
+        frases = _bloco_variavel(rng, g, ctx, "temp")
+    elif intencao == "luz":
+        frases = _bloco_variavel(rng, g, ctx, "luz")
+    elif intencao == "ambiente":
+        frases = _bloco_ambiente(rng, g, ctx)
+        if not _sem_dados(ctx):
+            frases.append(_frase_acoes(rng, g, _ids_gerais(ctx)))
+    elif intencao == "conselho":
+        if _sem_dados(ctx):
+            frases = [_pick(rng, r["sem_leitura"]), _pick(rng, r["rotina_frase"]).format(esta=esta)]
+        else:
+            frases = [_frase_acoes(rng, g, _ids_gerais(ctx)), _fecho(rng, g, atividade)]
+    elif intencao == "rotina":
+        frases = [_pick(rng, r["rotina_frase"]).format(esta=esta), _fecho(rng, g, atividade)]
+    elif intencao == "desconhecida":
+        frases = [_pick(rng, r["desconhecida"])]
+    else:
+        raise ValueError(f"intenção desconhecida: {intencao!r}")
+    return " ".join(frases)
+
+
+def compor_fala(rng: random.Random, g: dict, intencao: str, atividade: str) -> str:
+    """O que a pessoa digitaria para essa intenção (já com um pouco de variação)."""
+    u = g["usuario"]
+    if intencao == "relato":
+        texto = _pick(rng, u["relato_padroes"]).format(x=_pick(rng, u["relato_atividades"][atividade]))
+    else:
+        texto = _pick(rng, u[intencao])
+        if intencao != "saudacao" and rng.random() < 0.12:
+            texto = "oi " + texto
+        if rng.random() < 0.08 and "agora" not in texto.split():
+            texto += " agora"
+    return texto
+
+
+# ======================================================================================
+# Exemplos e corpus
+# ======================================================================================
+def _atividade_do_momento(rotina: ro.Rotina, relatos: Sequence[Tuple[int, str]], dt_local: datetime,
+                          ts: Optional[int]) -> str:
+    avisos = [(t, a) for t, a in relatos if ts is not None and t <= ts]
+    return ro.atividade_efetiva(rotina, avisos, dt_local)[0]
+
+
+def _escolher_intencao(rng: random.Random) -> str:
+    x, acumulado = rng.random(), 0.0
+    for nome, peso in PESOS_INTENCAO.items():
+        acumulado += peso
+        if x < acumulado:
+            return nome
+    return "desconhecida"
