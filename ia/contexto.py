@@ -60,3 +60,47 @@ def token_intencao(nome: str) -> str:
     if nome not in INTENCOES:
         raise ValueError(f"intenção desconhecida: {nome!r}")
     return f"i_{nome}"
+
+
+def formatar_valor(valor: float) -> str:
+    """29.44 -> '29,4' (uma casa, vírgula como no resto do projeto)."""
+    return f"{valor:.1f}".replace(".", ",")
+
+
+def _numero(valor) -> Optional[float]:
+    """float finito ou None (rejeita bool, texto, NaN e infinito)."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return None
+    v = float(valor)
+    return v if math.isfinite(v) else None
+
+
+def estado_do_sensor(idade_s) -> str:
+    """'s_ok' | 's_velha' | 's_nd' a partir da idade da leitura em segundos."""
+    idade = _numero(idade_s)
+    if idade is None or idade > LEITURA_MUITO_VELHA_S:
+        return "s_nd"
+    return "s_ok" if idade <= LEITURA_VELHA_S else "s_velha"
+
+
+@dataclass(frozen=True)
+class Contexto:
+    tokens: Tuple[str, ...]            # os 6 tokens que o modelo lê
+    dia: int                           # 0 = seg ... 6 = dom
+    hora: int                          # 0..23
+    sensor: str                        # s_ok | s_velha | s_nd
+    temp_cat: Optional[str] = None
+    umid_cat: Optional[str] = None
+    luz_cat: Optional[str] = None
+    temp: Optional[float] = None       # valor real: NÃO entra no modelo, só nos marcadores
+    umid: Optional[float] = None
+
+    @property
+    def valores(self) -> Dict[str, str]:
+        """Marcador -> texto, só para o que existe. O servidor usa isto para trocar <temp> e <umid>."""
+        saida: Dict[str, str] = {}
+        if self.temp is not None:
+            saida[MARCADOR_TEMP] = formatar_valor(self.temp)
+        if self.umid is not None:
+            saida[MARCADOR_UMID] = formatar_valor(self.umid)
+        return saida
