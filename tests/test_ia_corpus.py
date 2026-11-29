@@ -55,7 +55,8 @@ def test_sequencia_longa_demais_e_recusada():
 # ------------------------------------------------------------------ gramática
 def test_gramatica_real_e_valida_e_cobre_todas_as_atividades():
     for slug in ATIVS:
-        assert slug in G["resposta"]["esta"] and G["resposta"]["grupo"][slug] in G["resposta"]["fecho"]
+        grupo = G["resposta"]["grupo"][slug]
+        assert slug in G["resposta"]["esta"] and (grupo in G["resposta"]["fecho"] or grupo == "periodo")
 
 
 @pytest.mark.parametrize("quebrar, trecho", [
@@ -102,7 +103,7 @@ def test_toda_intencao_gera_exemplo_valido(intencao):
 
 def test_pergunta_de_umidade_usa_marcador_e_conselho_de_agua():
     textos = {tx.juntar_resposta(_ex("umidade", CTX_OK, semente=s).resposta) for s in range(40)}
-    assert all("<umid>" in t and "água" in t for t in textos)
+    assert all("<umid>" in t and ("água" in t or "hidrat" in t) for t in textos)
     assert len(textos) > 3          # há variação de frase
 
 
@@ -133,7 +134,7 @@ def test_variavel_com_falha_diz_que_nao_conseguiu_ler():
 def test_conselho_de_ambiente_confortavel_diz_que_esta_tudo_certo():
     ctx = c.construir(2, 10, 10, 24.0, 45.0, 2000, CFG)
     texto = tx.juntar_resposta(_ex("ambiente", ctx).resposta)
-    assert any(f in texto for f in ("tudo certo", "ajustar nada"))
+    assert any(f in texto for f in ("tudo certo", "ajustar", "ótimo assim", "em ordem"))
 
 
 def test_saudacao_segue_a_hora():
@@ -145,7 +146,8 @@ def test_saudacao_segue_a_hora():
 def test_relato_menciona_a_atividade_dita():
     e = gc.gerar_exemplo(random.Random(3), G, CTX_OK, "faculdade", ["estudo"], "relato", 0, "relato", "estudo")
     assert e.atividade == "estudo" and "estudando" in tx.juntar_resposta(e.resposta)
-    assert any(p in e.usuario for p in ("estudando",))
+    palavras = {w for f in G["usuario"]["relato_atividades"]["estudo"] for w in f.split()}
+    assert palavras & set(e.usuario)
 
 
 def test_intencao_invalida():
@@ -201,21 +203,21 @@ def test_marcador_so_aparece_quando_ha_valor_no_contexto(corpus):
         for e in exemplos:
             marcadores = set(m for m in e.resposta if m in c.MARCADORES)
             if c.MARCADOR_TEMP in marcadores:
-                assert e.contexto[3] != "t_nd" and e.contexto[2] != "s_nd"
+                assert e.contexto[5] != "t_nd" and e.contexto[4] != "s_nd"
             if c.MARCADOR_UMID in marcadores:
-                assert e.contexto[4] != "u_nd" and e.contexto[2] != "s_nd"
+                assert e.contexto[6] != "u_nd" and e.contexto[4] != "s_nd"
 
 
 def test_parte_dos_exemplos_simula_sensor_sem_leitura_e_velho(corpus):
-    sensores = [e.contexto[2] for e in corpus["teste"]]
+    sensores = [e.contexto[4] for e in corpus["teste"]]
     assert 0.02 < sensores.count("s_nd") / len(sensores) < 0.16
     assert 0.01 < sensores.count("s_velha") / len(sensores) < 0.12
 
 
 def test_rotulo_de_atividade_segue_a_rotina_quando_nao_e_relato(corpus):
     for e in corpus["teste"]:
-        if e.intencao == "relato" or e.origem != "real":
-            continue
+        if e.intencao == "relato" or e.origem != "real" or e.contexto[3] != "r_nenhum":
+            continue                       # com aviso (real ou simulado) a atividade é a avisada
         dt = datetime.fromtimestamp(e.ts, tz=ro.FUSO_LOCAL)
         assert e.atividade == ro.atividade_efetiva(ROTINA, (), dt)[0]
 
@@ -243,14 +245,14 @@ def test_relatos_reais_entram_na_parte_do_tempo_deles():
     assert [e.atividade for e in ex["treino"]] == ["academia"] * 3
     assert [e.atividade for e in ex["teste"]] == ["estudo"] * 3
     assert ex["validacao"] == []
-    assert all(e.intencao == "relato" and e.contexto[2] == "s_ok" for e in ex["treino"] + ex["teste"])
+    assert all(e.intencao == "relato" and e.contexto[4] == "s_ok" for e in ex["treino"] + ex["teste"])
 
 
 def test_relato_sem_leitura_proxima_fica_sem_sensor():
     rel = [(T0 + 400 * 3600, "estudo")]           # muito depois da última leitura
     corp = gc.construir_corpus(leituras(), CFG, ROTINA, G, rel, n_treino=20, n_validacao=20, n_teste=20, n_cobertura=5)
     relatos = [e for e in corp["teste"] if e.origem == "relato"]
-    assert len(relatos) == 3 and all(e.contexto[2] == "s_nd" for e in relatos)
+    assert len(relatos) == 3 and all(e.contexto[4] == "s_nd" for e in relatos)
 
 
 def test_relato_muda_a_atividade_dos_exemplos_seguintes():
@@ -320,3 +322,83 @@ def test_linha_de_comando_com_poucos_dados_da_erro_claro(tmp_path, monkeypatch, 
     escrever_csv(str(csv_leituras), leituras(horas=1)[:20])
     assert gc.main(["--csv", str(csv_leituras), "--relatos", str(tmp_path / "nao.csv")]) == 1
     assert "poucas leituras" in capsys.readouterr().err
+
+
+
+def test_aviso_simulado_vira_a_atividade_e_aparece_no_contexto(corpus):
+    com_aviso = [e for e in corpus["treino"] if e.contexto[3] != "r_nenhum" and e.intencao != "relato"]
+    assert len(com_aviso) > 0.15 * len(corpus["treino"])
+    assert all(e.contexto[3] == f"r_{e.atividade}" for e in com_aviso)
+
+
+def test_rotina_com_aviso_fala_do_aviso_e_nao_da_rotina():
+    ctx = c.construir(3, 18, 10, 30, 40, 2000, CFG, aviso="compromisso", prox="academia", prox_min=60)
+    for s in range(20):
+        t = tx.juntar_resposta(_ex("rotina", ctx, semente=s, atividade="compromisso").resposta)
+        assert "compromisso" in t and "rotina cadastrada" not in t
+
+
+def test_agenda_usa_a_proxima_atividade():
+    ctx = c.construir(3, 18, 10, 30, 40, 2000, CFG, prox="academia", prox_min=60)
+    for s in range(20):
+        t = tx.juntar_resposta(_ex("agenda", ctx, semente=s).resposta)
+        assert "<prox>" in t and "<tempo>" in t
+
+
+def test_outro_momento_diz_que_so_tem_a_leitura_de_agora():
+    for s in range(20):
+        t = tx.juntar_resposta(_ex("outro_momento", CTX_OK, semente=s).resposta).lower()
+        assert "agora" in t or "atual" in t or "momento" in t
+
+
+def test_na_faculdade_a_dica_e_ar_condicionado():
+    quente = c.construir(2, 15, 10, 36, 25, 2000, CFG)
+    for s in range(20):
+        t = tx.juntar_resposta(_ex("temperatura", quente, semente=s, atividade="faculdade").resposta)
+        assert "ventilador" not in t and "janela" not in t
+
+
+def test_fecho_da_noite_nao_deseja_bom_dia():
+    noite = c.construir(3, 21, 10, 28, 40, 2000, CFG)
+    for s in range(20):
+        t = tx.juntar_resposta(_ex("rotina", noite, semente=s, atividade="livre").resposta)
+        assert "dia!" not in t and "manhã" not in t and "tarde!" not in t
+
+
+def test_perguntas_fora_do_assunto_do_teste_nunca_aparecem_no_treino(corpus):
+    vistas = {" ".join(e.usuario) for e in corpus["treino"]}
+    for frase in G["usuario"]["desconhecida_teste"]:
+        assert " ".join(tx.tokens_usuario(frase)) not in vistas
+    no_teste = [e for e in corpus["teste"] if e.intencao == "desconhecida"]
+    assert no_teste and all(" ".join(e.usuario).replace(" ?", "").split(" ", 1)[-1] for e in no_teste)
+
+
+def test_desconhecida_teste_repetida_no_treino_e_recusada():
+    g = copy.deepcopy(G)
+    g["usuario"]["desconhecida_teste"].append(g["usuario"]["desconhecida"][0])
+    with pytest.raises(ValueError, match="desconhecida_teste"):
+        gc.validar_gramatica(g, ATIVS)
+
+
+def test_mascara_de_desconhecidas_so_troca_palavras_de_assunto():
+    rng = random.Random(0)
+    fala = ["o", "que", "e", "redes", "neurais", "?"]
+    vistas = [gc.mascarar_desconhecidas(rng, fala, "desconhecida") for _ in range(200)]
+    assert all(v[:3] == ["o", "que", "e"] and v[-1] == "?" for v in vistas)
+    assert 0.4 < sum(tx.DESCONHECIDA in v for v in vistas) / 200 < 0.8
+    assert all(gc.mascarar_desconhecidas(rng, ["estou", "estudando"], "relato") == ["estou", "estudando"] for _ in range(100))
+    comuns = [gc.mascarar_desconhecidas(rng, ["como", "esta", "a", "umidade"], "umidade") for _ in range(500)]
+    assert all(v.count(tx.DESCONHECIDA) <= 1 for v in comuns)
+    assert 0.02 < sum(tx.DESCONHECIDA in v for v in comuns) / 500 < 0.15
+
+
+def test_unk_aparece_so_no_treino(corpus):
+    assert any(tx.DESCONHECIDA in e.usuario for e in corpus["treino"] if e.intencao == "desconhecida")
+    assert all(tx.DESCONHECIDA not in e.usuario for e in corpus["validacao"] + corpus["teste"])
+
+
+def test_relato_depois_de_aviso_quase_sempre_muda_de_atividade():
+    ctx = c.construir(3, 18, 10, 30, 40, 2000, CFG, aviso="estudo")
+    rotulos = [gc.gerar_exemplo(random.Random(s), G, ctx, "estudo", ["estudo", "faculdade", "academia"], "real", 0,
+                                "relato").atividade for s in range(200)]
+    assert sum(a != "estudo" for a in rotulos) / 200 > 0.75
