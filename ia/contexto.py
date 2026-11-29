@@ -104,3 +104,56 @@ class Contexto:
         if self.umid is not None:
             saida[MARCADOR_UMID] = formatar_valor(self.umid)
         return saida
+
+
+def construir(dia: int, hora: int, idade_s, temp, umid, ldr, cfg: dict) -> Contexto:
+    """Monta o contexto. `idade_s=None` ou muito alta = sem leitura útil (tudo vira *_nd)."""
+    if isinstance(dia, bool) or not isinstance(dia, int) or not 0 <= dia <= 6:
+        raise ValueError(f"dia inválido: {dia!r} (0 = seg ... 6 = dom)")
+    if isinstance(hora, bool) or not isinstance(hora, int) or not 0 <= hora <= 23:
+        raise ValueError(f"hora inválida: {hora!r} (0 a 23)")
+    sensor = estado_do_sensor(idade_s)
+    t = u = l = None
+    temp_cat = umid_cat = luz_cat = None
+    if sensor != "s_nd":
+        t, u, l = _numero(temp), _numero(umid), _numero(ldr)
+        if t is not None:
+            temp_cat = regras.categorizar(t, cfg["temperatura_c"]["limites"], regras.TEMP_NOMES)
+        if u is not None:
+            umid_cat = regras.categorizar(u, cfg["umidade_pct"]["limites"], regras.UMID_NOMES)
+        if l is not None:
+            luz = 4095 - l if cfg["luz"].get("invertido", False) else l
+            luz_cat = regras.categorizar(luz, cfg["luz"]["limites"], regras.LUZ_NOMES)
+    tokens = (
+        DIA_TOKENS[dia], HORA_TOKENS[hora], sensor,
+        f"t_{temp_cat}" if temp_cat else "t_nd",
+        f"u_{umid_cat}" if umid_cat else "u_nd",
+        f"l_{luz_cat}" if luz_cat else "l_nd",
+    )
+    return Contexto(tokens, dia, hora, sensor, temp_cat, umid_cat, luz_cat, t, u)
+
+
+def contexto_de_leitura(ts_utc: int, temp, umid, ldr, cfg: dict, idade_s=0) -> Contexto:
+    """Contexto de uma leitura do CSV (ts em UTC; dia e hora são convertidos para UTC-3)."""
+    local = datetime.fromtimestamp(ts_utc, tz=ro.FUSO_LOCAL)
+    return construir(local.weekday(), local.hour, idade_s, temp, umid, ldr, cfg)
+
+
+def contexto_de_estado(estado, cfg: dict) -> Contexto:
+    """Contexto a partir do dicionário de servidor/estado.montar_estado. ValueError se o estado não serve."""
+    if not isinstance(estado, dict) or not isinstance(estado.get("contexto"), dict):
+        raise ValueError("estado sem contexto")
+    ctx = estado["contexto"]
+    dia_txt = ctx.get("dia_semana")
+    if dia_txt not in DIAS:
+        raise ValueError(f"dia_semana inválido: {dia_txt!r}")
+    hora_txt = ctx.get("hora_local")
+    try:
+        hora = int(str(hora_txt).split(":")[0])
+    except (ValueError, IndexError):
+        raise ValueError(f"hora_local inválida: {hora_txt!r}") from None
+    leitura = estado.get("leitura")
+    if not isinstance(leitura, dict):
+        return construir(DIAS.index(dia_txt), hora, None, None, None, None, cfg)
+    return construir(DIAS.index(dia_txt), hora, leitura.get("ha_segundos"), leitura.get("temp_c"),
+                     leitura.get("umid_pct"), leitura.get("ldr"), cfg)
