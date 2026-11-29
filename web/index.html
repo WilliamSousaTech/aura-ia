@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>Assistente do ambiente</title>
+<title>Aura</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230B6E8E'/%3E%3Cpath d='M6 20h6l3-9 4 13 3-7h4' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -130,7 +130,7 @@ button { cursor: pointer; }
 <noscript>Esta página precisa de JavaScript para funcionar.</noscript>
 <div class="app">
   <header class="topo">
-    <h1>Assistente do ambiente</h1>
+    <h1>Aura</h1>
     <p id="status" class="status" role="status">Conectando</p>
   </header>
   <p id="faixa-demo" class="faixa-demo" hidden>Modo demonstração: as respostas desta tela não vêm da IA e os valores são de exemplo.</p>
@@ -582,7 +582,7 @@ button { cursor: pointer; }
   }
 
   el.faixaDemo.hidden = !DEMO;
-  adicionar("sistema", "Oi! Eu falo sobre o ambiente do seu quarto: temperatura, umidade, luz e a sua rotina do dia.");
+  adicionar("sistema", "Oi! Eu sou a Aura. Eu falo sobre o ambiente do seu quarto: temperatura, umidade, luz e a sua rotina do dia.");
   atualizarEstado();
   setInterval(() => { if (!document.hidden) atualizarEstado(); }, 15000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizarEstado(); });
