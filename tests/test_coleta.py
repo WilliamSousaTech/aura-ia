@@ -84,3 +84,44 @@ def test_csv_cabecalho_uma_vez_e_ids_sequenciais(tmp_path):
     linhas = list(csv.DictReader(open(caminho, encoding="utf-8")))
     assert [r["id"] for r in linhas] == ["1", "2"] and linhas[0]["pergunta"] == "Pergunta, com vírgula?"
     assert list(linhas[0].keys()) == coletor.CSV_COLUNAS
+
+
+# ---------- loop com serial falsa ----------
+class SerialFalsa:
+    def __init__(self, linhas):
+        self._linhas = [l.encode() + b"\n" for l in linhas]
+        self.escritos = []
+
+    def readline(self):
+        if not self._linhas:
+            raise KeyboardInterrupt
+        return self._linhas.pop(0)
+
+    def write(self, dados):
+        self.escritos.append(dados)
+
+    def reset_input_buffer(self):
+        pass
+
+
+def test_loop_salva_descarta_e_rejeita_dht_nan(tmp_path):
+    caminho = tmp_path / "d.csv"
+    ser = SerialFalsa([
+        "# pronto", "lixo de boot", "D,2000,31.0,40.0,2650,2048,3,0",
+        "B,3000,31.0,40.0,2650,2048,3,0",   # salva com sugestão
+        "B,4000,nan,nan,2650,2048,3,0",     # DHT falhou: NAK
+        "B,5000,27.0,50.0,2000,1000,2,0",   # descartada com x
+        "B,6000,33.0,25.0,3500,4000,5,1",   # resposta manual
+    ])
+    # ordem dos inputs: B1 (pergunta, resposta) | B3 (pergunta, resposta=x) | B4 (pergunta, resposta)
+    respostas = iter(["", "", "", "x", "Qual a temperatura?", "Muito quente e seco, ligue o ventilador."])
+    saidas = []
+    n = coletor.rodar(ser, caminho, CFG, entrada=lambda _: next(respostas),
+                      saida=lambda m, **kw: saidas.append(m), agora=lambda: datetime(2026, 11, 23, 14, 0, 0))
+    assert n == 2
+    linhas = list(csv.DictReader(open(caminho, encoding="utf-8")))
+    assert [r["id"] for r in linhas] == ["1", "2"]
+    assert linhas[0]["fonte_resposta"] == "sugestao" and linhas[0]["pergunta"] == coletor.PERGUNTA_PADRAO
+    assert linhas[1]["fonte_resposta"] == "manual" and linhas[1]["temp_cat"] == "muito_quente"
+    assert ser.escritos == [b"ACK,1\n", b"NAK,dht\n", b"NAK,descartado\n", b"ACK,2\n"]
+    assert linhas[0]["timestamp"] == "2026-11-23T14:00:00"
