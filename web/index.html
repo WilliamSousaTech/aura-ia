@@ -82,6 +82,10 @@ button { cursor: pointer; }
 .msg.sistema { align-self: center; max-width: 94%; padding: .2rem .5rem; text-align: center; font-size: .85rem; color: var(--tinta2); }
 .msg.sistema.erro { color: var(--erro); }
 .msg.espera p { color: var(--tinta2); animation: respira 1.4s ease-in-out infinite; }
+.memoria-acoes { display: flex; gap: .5rem; margin-top: .55rem; font-family: var(--sans); }
+.memoria-acoes button { padding: .35rem .8rem; border-radius: 999px; border: 1px solid var(--linha); background: var(--papel); font-size: .85rem; }
+.memoria-acoes button.confirmar { background: var(--acento); color: var(--sobre-acento); border-color: var(--acento); }
+.memoria-acoes button:disabled { opacity: .55; }
 @keyframes respira { 50% { opacity: .45; } }
 
 /* sugestões, atividades, entrada */
@@ -294,6 +298,8 @@ button { cursor: pointer; }
         resposta: "Esta é uma demonstração da tela. Com o servidor ligado, a resposta aparece aqui, gerada pelo modelo, com os números lidos pelo sensor.",
         origem_resposta: "demonstracao"
       };
+    } else if (caminho === "/memoria") {
+      dados = { ok: true };
     } else if (caminho === "/atividade") {
       demoAviso = corpo.atividade;
       dados = { ok: true };
@@ -455,6 +461,33 @@ button { cursor: pointer; }
     return partes.join(" ");
   }
 
+  /* ---------- memória: a Aura só guarda o que a pessoa confirmar ---------- */
+  function botoesMemoria(li, proposta, fala, ficha) {
+    const caixa = document.createElement("div");
+    caixa.className = "memoria-acoes";
+    const sim = document.createElement("button");
+    sim.type = "button"; sim.className = "confirmar"; sim.textContent = "Confirmar";
+    const nao = document.createElement("button");
+    nao.type = "button"; nao.textContent = "Corrigir";
+    sim.addEventListener("click", async () => {
+      sim.disabled = nao.disabled = true;
+      try {
+        await chamar("/memoria", { method: "POST", body: JSON.stringify({ proposta: proposta, fala: fala, ficha: ficha }) });
+        caixa.textContent = "Guardado na memória da Aura.";
+      } catch (e) {
+        sim.disabled = nao.disabled = false;
+        avisar("Não consegui guardar. " + e.message, true);
+      }
+    });
+    nao.addEventListener("click", () => {
+      caixa.textContent = "Ok, não guardei. Escreva de novo do jeito certo.";
+      el.texto.value = fala;
+      el.texto.focus();
+    });
+    caixa.append(sim, nao);
+    li.appendChild(caixa);
+  }
+
   let ocupado = false;
   async function enviar(bruto) {
     const pergunta = String(bruto || "").trim();
@@ -469,7 +502,8 @@ button { cursor: pointer; }
       const r = await chamar("/perguntar", { method: "POST", body: JSON.stringify({ texto: pergunta }) });
       espera.remove();
       const resposta = r && typeof r.resposta === "string" && r.resposta.trim() ? r.resposta.trim() : "Não consegui montar uma resposta agora.";
-      adicionar("ia", resposta, metaDaResposta(r || {}));
+      const li = adicionar("ia", resposta, metaDaResposta(r || {}));
+      if (r && r.memoria_proposta) botoesMemoria(li, r.memoria_proposta, pergunta, r.ficha || []);
       falar(resposta);
     } catch (e) {
       espera.remove();
