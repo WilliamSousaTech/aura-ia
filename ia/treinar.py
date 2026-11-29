@@ -209,3 +209,107 @@ def avaliar_geracao(modelo, vocab: Vocabulario, exemplos: Sequence[gc.Exemplo], 
              "terminou_sozinho": terminou / n_real, "frases_novas": novas / n_real,
              "respostas_distintas": len(distintas) / n_real,
              "marcadores_corretos_sem_trava": marcadores_ok / n_real}, amostras)
+
+
+_RR_PARA_NOSSA = {"saudacao": "saudacao", "historico": "desconhecida", "conselho": "conselho", "rotina": "rotina",
+                  "temperatura": "temperatura", "umidade": "umidade", "luz": "luz", "ambiente": "ambiente",
+                  "desconhecida": "desconhecida", "vazio": "desconhecida"}
+
+
+def baselines(treino: Sequence[gc.Exemplo], teste: Sequence[gc.Exemplo], rotina: ro.Rotina) -> Dict[str, float]:
+    """Comparações simples (sem aprendizado de rede): se o modelo não ganhar delas, não valeu a pena."""
+    from servidor import respostas_regras as rr
+    mais_ativ = max({e.atividade for e in treino}, key=lambda a: sum(e.atividade == a for e in treino))
+    mais_int = max(c.INTENCOES, key=lambda i: sum(e.intencao == i for e in treino))
+    n = len(teste)
+    ativ_maioria = sum(e.atividade == mais_ativ for e in teste) / n
+    int_maioria = sum(e.intencao == mais_int for e in teste) / n
+    com_ts = [e for e in teste if e.ts is not None]
+    ativ_rotina = (sum(ro.atividade_efetiva(rotina, (), datetime.fromtimestamp(e.ts, tz=ro.FUSO_LOCAL))[0] == e.atividade
+                       for e in com_ts) / len(com_ts)) if com_ts else float("nan")
+    int_regras = sum(_RR_PARA_NOSSA[rr.detectar_intencao(" ".join(e.usuario))] == e.intencao for e in teste) / n
+    return {"atividade_mais_frequente": ativ_maioria, "atividade_so_pela_rotina": ativ_rotina,
+            "intencao_mais_frequente": int_maioria, "intencao_por_palavras_chave": int_regras}
+
+
+# ======================================================================================
+# Salvar e carregar
+# ======================================================================================
+def salvar_modelo(pasta, modelo: mdl.TransformerPequeno, vocab: Vocabulario, atividades: Sequence[str],
+                  relatorio: dict, agora: Optional[datetime] = None) -> None:
+    pasta = Path(pasta)
+    pasta.mkdir(parents=True, exist_ok=True)
+    mdl.exportar_npz(modelo, pasta / "pesos.npz")
+    vocab.salvar(pasta / "vocab.json")
+    config = {"versao": VERSAO_MODELO, "arquitetura": mdl.config_como_dict(modelo.cfg), "atividades": list(atividades),
+              "treinado_em": (agora or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
+              "aviso": AVISO_PROTOTIPO}
+    (pasta / "config.json").write_text(json.dumps(config, ensure_ascii=False, indent=1), encoding="utf-8")
+    (pasta / "relatorio.json").write_text(json.dumps(relatorio, ensure_ascii=False, indent=1, default=float),
+                                          encoding="utf-8")
+
+
+# ======================================================================================
+# Linha de comando
+# ======================================================================================
+def executar(leituras, cfg_sensores: dict, rotina: ro.Rotina, relatos, pasta_saida, passos: int = 2000, lote: int = 64,
+             lr: float = 3e-3, semente: int = 42, n_treino: int = 6000, n_validacao: int = 600, n_teste: int = 600,
+             n_cobertura: int = 3000, n_embd: int = 64, n_layer: int = 3, n_head: int = 4, dropout: float = 0.1,
+             n_geracao: int = 150, log: Callable[[str], None] = print) -> dict:
+    atividades = gc.atividades_do_modelo(rotina)
+    g = gc.carregar_gramatica(atividades)
+    corpus = gc.construir_corpus(leituras, cfg_sensores, rotina, g, relatos, semente=semente, n_treino=n_treino,
+                                 n_validacao=n_validacao, n_teste=n_teste, n_cobertura=n_cobertura)
+    p_usuario, p_resposta = gc.palavras_do_corpus(corpus["treino"])         # vocabulário SÓ do treino
+    vocab = construir_vocabulario(atividades, p_usuario, p_resposta)
+    dados = {p: codificar_conjunto(corpus[p], vocab) for p in gc.PARTES}
+    cfg = mdl.ConfigModelo(vocab_size=len(vocab), block_size=sq.BLOCK_SIZE, n_layer=n_layer, n_head=n_head,
+                           n_embd=n_embd, dropout=dropout)
+    modelo_inicial = mdl.TransformerPequeno(cfg)
+    log(f"leituras: {len(leituras)} | exemplos: " + ", ".join(f"{p}={len(corpus[p])}" for p in gc.PARTES)
+        + f" | vocabulário: {len(vocab)} | parâmetros: {mdl.contar_parametros(modelo_inicial):,}".replace(",", "."))
+    log(f"erro esperado de um modelo que chuta (ln do vocabulário): {math.log(len(vocab)):.3f}")
+    modelo, historico = treinar(dados["treino"], dados["validacao"], vocab, cfg, passos, lote, lr, semente, log=log)
+    perda_teste = perda_media(modelo, dados["teste"])
+    tf = acuracia_com_resposta_certa_na_entrada(modelo, vocab, dados["teste"])
+    respostas_treino = {e.resposta for e in corpus["treino"]}
+    gen, amostras = avaliar_geracao(modelo, vocab, corpus["teste"], respostas_treino, n_geracao, semente)
+    base = baselines(corpus["treino"], corpus["teste"], rotina)
+    dias = (max(x.ts for x in leituras) - min(x.ts for x in leituras)) / 86400
+    relatorio = {
+        "parametros": mdl.contar_parametros(modelo), "vocabulario": len(vocab), "passos_feitos": historico[-1]["passo"],
+        "leituras": len(leituras), "dias_de_dados": round(dias, 2), "relatos_reais": len(relatos),
+        "exemplos": {p: len(corpus[p]) for p in gc.PARTES}, "perda_inicial_esperada": round(math.log(len(vocab)), 4),
+        "perda_teste": round(perda_teste, 4), "perplexidade_teste": round(math.exp(perda_teste), 3),
+        "acuracia_teste_com_roteiro_certo": tf, "geracao_no_teste": gen, "baselines_no_teste": base,
+        "historico": historico, "amostras": amostras,
+        "avisos": [
+            AVISO_PROTOTIPO,
+            "Os rótulos de atividade dos exemplos vêm da rotina cadastrada (e dos relatos reais, se houver). Acertar a "
+            "atividade mostra que o modelo reproduziu essa rotina, não que descobriu um padrão novo.",
+            f"Dados de {dias:.1f} dia(s): horários que não aparecem no teste não foram avaliados.",
+            "Os exemplos de 'cobertura' (horários sorteados na semana) e a degradação do sensor são simulados.",
+        ],
+    }
+    salvar_modelo(pasta_saida, modelo, vocab, atividades, relatorio)
+    return relatorio
+
+
+def imprimir_relatorio(r: dict, log: Callable[[str], None] = print) -> None:
+    pct = lambda x: f"{100 * x:.1f}%"
+    t, b, gen = r["acuracia_teste_com_roteiro_certo"], r["baselines_no_teste"], r["geracao_no_teste"]
+    log("\n=== RESULTADO NO TESTE (congelado, visto uma vez) ===")
+    log(f"perda {r['perda_teste']} (chute puro seria {r['perda_inicial_esperada']}) | perplexidade {r['perplexidade_teste']}")
+    log(f"intenção: modelo {pct(t['intencao'])} | palavras-chave {pct(b['intencao_por_palavras_chave'])} | "
+        f"mais frequente {pct(b['intencao_mais_frequente'])}")
+    log(f"atividade: modelo {pct(t['atividade'])} | só pela rotina {pct(b['atividade_so_pela_rotina'])} | "
+        f"mais frequente {pct(b['atividade_mais_frequente'])}")
+    log(f"gerando de verdade ({gen['exemplos']} casos): terminou sozinho {pct(gen['terminou_sozinho'])} | "
+        f"frases novas {pct(gen['frases_novas'])} | marcadores corretos sem a trava {pct(gen['marcadores_corretos_sem_trava'])}")
+    log("\nExemplos gerados pelo modelo:")
+    for a in r["amostras"][:5]:
+        log(f"  [{a['contexto']}] pessoa: {a['pessoa']!r}\n    -> {a['intencao']} | {a['atividade']} "
+            f"({int(100 * a['confianca_atividade'])}%) | {a['resposta']}")
+    log("\nAvisos:")
+    for aviso in r["avisos"]:
+        log(f"  - {aviso}")
