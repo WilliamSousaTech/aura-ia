@@ -85,3 +85,70 @@ class MLP(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.drop(self.proj(self.act(self.fc(x))))
+
+
+class Bloco(nn.Module):
+    def __init__(self, cfg: ConfigModelo) -> None:
+        super().__init__()
+        self.ln1 = nn.LayerNorm(cfg.n_embd)
+        self.atencao = AtencaoCausal(cfg)
+        self.ln2 = nn.LayerNorm(cfg.n_embd)
+        self.mlp = MLP(cfg)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = x + self.atencao(self.ln1(x))     # soma residual
+        return x + self.mlp(self.ln2(x))
+
+
+class TransformerPequeno(nn.Module):
+    def __init__(self, cfg: ConfigModelo) -> None:
+        super().__init__()
+        self.cfg = cfg
+        self.wte = nn.Embedding(cfg.vocab_size, cfg.n_embd)     # token -> vetor
+        self.wpe = nn.Embedding(cfg.block_size, cfg.n_embd)     # posição -> vetor
+        self.drop = nn.Dropout(cfg.dropout)
+        self.blocos = nn.ModuleList(Bloco(cfg) for _ in range(cfg.n_layer))
+        self.ln_f = nn.LayerNorm(cfg.n_embd)
+        self.lm_head = nn.Linear(cfg.n_embd, cfg.vocab_size, bias=False)
+        self.apply(self._iniciar)
+        for nome, p in self.named_parameters():                 # camadas que somam no resíduo começam menores
+            if nome.endswith("proj.weight"):
+                nn.init.normal_(p, mean=0.0, std=0.02 / math.sqrt(2 * cfg.n_layer))
+
+    @staticmethod
+    def _iniciar(modulo: nn.Module) -> None:
+        if isinstance(modulo, nn.Linear):
+            nn.init.normal_(modulo.weight, mean=0.0, std=0.02)
+            if modulo.bias is not None:
+                nn.init.zeros_(modulo.bias)
+        elif isinstance(modulo, nn.Embedding):
+            nn.init.normal_(modulo.weight, mean=0.0, std=0.02)
+
+    def forward(self, ids: torch.Tensor) -> torch.Tensor:
+        """ids: (B, T) inteiros (long). Devolve as notas (logits) (B, T, vocab) da próxima palavra em cada posição."""
+        if ids.dtype != torch.long:
+            raise TypeError(f"ids precisa ser torch.long, veio {ids.dtype}")
+        B, T = ids.shape
+        if T > self.cfg.block_size:
+            raise ValueError(f"sequência de {T} tokens passa do máximo {self.cfg.block_size}")
+        posicoes = torch.arange(T, device=ids.device)
+        x = self.drop(self.wte(ids) + self.wpe(posicoes))
+        for bloco in self.blocos:
+            x = bloco(x)
+        return self.lm_head(self.ln_f(x))
+
+
+def perda_mascarada(logits: torch.Tensor, alvos: torch.Tensor, mascara: torch.Tensor) -> torch.Tensor:
+    """Entropia cruzada média SÓ nas posições com máscara 1 (a saída do modelo; o contexto não conta).
+
+    logits (B, T, V); alvos (B, T) long; mascara (B, T) com 0/1. Sem nenhuma posição marcada, levanta ValueError.
+    """
+    if mascara.sum() <= 0:
+        raise ValueError("nenhuma posição de saída marcada: a perda não tem o que medir")
+    B, T, V = logits.shape
+    por_posicao = F.cross_entropy(logits.reshape(B * T, V), alvos.reshape(B * T), reduction="none").view(B, T)
+    return (por_posicao * mascara).sum() / mascara.sum()
+
+
+def contar_parametros(modelo: nn.Module) -> int:
+    return sum(p.numel() for p in modelo.parameters())
