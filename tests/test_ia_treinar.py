@@ -64,3 +64,86 @@ def test_vocabulario_do_treino_nao_contem_palavra_so_do_teste(corpus_e_vocab):
     u_te, r_te = gc.palavras_do_corpus(corpus["teste"])
     so_no_teste = (u_te | r_te) - (u_tr | r_tr)
     assert all(p not in vocab.stoi for p in so_no_teste)
+
+
+def test_lr_aquece_e_depois_cai():
+    lrs = [tr.lr_no_passo(i, 1000, 1e-2) for i in range(1000)]
+    assert lrs[0] < lrs[50] < lrs[99] and lrs[99] == pytest.approx(1e-2 * 100 / 100, rel=0.05)
+    assert lrs[200] > lrs[600] > lrs[999] >= 1e-3 * 0.99
+
+
+def test_treino_reduz_o_erro_e_aprende_intencao_e_atividade(tmp_path):
+    rel = tr.executar(leituras(), CFG, ROTINA, [], tmp_path / "m", passos=250, lote=32, semente=1, log=lambda s: None, **PEQUENO)
+    assert rel["perda_teste"] < 0.25 * rel["perda_inicial_esperada"]
+    t, b = rel["acuracia_teste_com_roteiro_certo"], rel["baselines_no_teste"]
+    assert t["intencao"] > 0.9 and t["intencao"] > b["intencao_mais_frequente"] + 0.3
+    assert t["atividade"] > b["atividade_mais_frequente"] + 0.2
+    assert rel["geracao_no_teste"]["terminou_sozinho"] > 0.9
+    assert rel["avisos"] and rel["parametros"] > 0
+
+
+def test_arquivos_salvos_e_recarregaveis(tmp_path):
+    tr.executar(leituras(), CFG, ROTINA, [], tmp_path / "m", passos=60, lote=16, semente=1, log=lambda s: None, **PEQUENO)
+    pasta = tmp_path / "m"
+    assert {p.name for p in pasta.iterdir()} == {"pesos.npz", "vocab.json", "config.json", "relatorio.json"}
+    config = json.loads((pasta / "config.json").read_text(encoding="utf-8"))
+    assert config["versao"] == tr.VERSAO_MODELO and config["arquitetura"]["n_embd"] == 32 and "livre" in config["atividades"]
+    assert "aviso" in config and "treinado_em" in config
+    vocab = Vocabulario.carregar(pasta / "vocab.json")
+    pesos = np.load(pasta / "pesos.npz")
+    assert set(pesos.files) == set(mdl.nomes_dos_pesos(2)) and pesos["wte"].shape == (len(vocab), 32)
+
+
+def test_mesma_semente_mesmo_historico(tmp_path):
+    a = tr.executar(leituras(), CFG, ROTINA, [], tmp_path / "a", passos=40, lote=16, semente=5, log=lambda s: None, **PEQUENO)
+    b = tr.executar(leituras(), CFG, ROTINA, [], tmp_path / "b", passos=40, lote=16, semente=5, log=lambda s: None, **PEQUENO)
+    assert [h["perda_validacao"] for h in a["historico"]] == [h["perda_validacao"] for h in b["historico"]]
+    assert a["perda_teste"] == b["perda_teste"]
+
+
+def test_parada_antecipada_para_antes_do_fim(corpus_e_vocab):
+    corpus, vocab = corpus_e_vocab
+    dados = {p: tr.codificar_conjunto(corpus[p], vocab) for p in gc.PARTES}
+    cfg = mdl.ConfigModelo(len(vocab), 96, 1, 2, 16, 0.0)
+    # lr = 0: nada aprende, a validação nunca melhora depois da primeira medida -> para na paciência
+    _, hist = tr.treinar(dados["treino"], dados["validacao"], vocab, cfg, passos=400, lote=16, lr=0.0,
+                         avaliar_a_cada=20, paciencia=2)
+    assert len(hist) == 3 and hist[-1]["passo"] == 60
+
+
+def test_o_melhor_modelo_e_o_devolvido(corpus_e_vocab):
+    corpus, vocab = corpus_e_vocab
+    dados = {p: tr.codificar_conjunto(corpus[p], vocab) for p in gc.PARTES}
+    cfg = mdl.ConfigModelo(len(vocab), 96, 1, 2, 16, 0.0)
+    modelo, hist = tr.treinar(dados["treino"], dados["validacao"], vocab, cfg, passos=120, lote=16, avaliar_a_cada=40)
+    assert tr.perda_media(modelo, dados["validacao"]) == pytest.approx(min(h["perda_validacao"] for h in hist), abs=2e-3)
+
+
+def test_baselines_tem_as_quatro_comparacoes(corpus_e_vocab):
+    corpus, _ = corpus_e_vocab
+    b = tr.baselines(corpus["treino"], corpus["teste"], ROTINA)
+    assert set(b) == {"atividade_mais_frequente", "atividade_so_pela_rotina", "intencao_mais_frequente",
+                      "intencao_por_palavras_chave"}
+    assert all(0.0 <= v <= 1.0 for v in b.values())
+
+
+def test_marcadores_do_contexto():
+    assert tr._marcadores(("d_qua", "h10", "s_ok", "t_amena", "u_seca", "l_media")) == {"<temp>", "<umid>"}
+    assert tr._marcadores(("d_qua", "h10", "s_ok", "t_nd", "u_seca", "l_media")) == {"<umid>"}
+    assert tr._marcadores(("d_qua", "h10", "s_nd", "t_nd", "u_nd", "l_nd")) == set()
+
+
+def test_linha_de_comando_e_erro_claro_sem_dados(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(RAIZ)
+    escrever_csv(str(tmp_path / "l.csv"), leituras()[:10])
+    assert tr.main(["--csv", str(tmp_path / "l.csv"), "--relatos", str(tmp_path / "x.csv"), "--saida", str(tmp_path / "m")]) == 1
+    assert "poucas leituras" in capsys.readouterr().err
+
+
+def test_linha_de_comando_treina_e_imprime_relatorio(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(RAIZ)
+    escrever_csv(str(tmp_path / "l.csv"), leituras())
+    codigo = tr.main(["--csv", str(tmp_path / "l.csv"), "--relatos", str(tmp_path / "x.csv"), "--saida", str(tmp_path / "m"),
+                      "--passos", "40", "--lote", "8", "--camadas", "1", "--embd", "16", "--cabecas", "2"])
+    saida = capsys.readouterr().out
+    assert codigo == 0 and "RESULTADO NO TESTE" in saida and "Avisos:" in saida and (tmp_path / "m" / "pesos.npz").exists()
