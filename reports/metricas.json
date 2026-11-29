@@ -1,0 +1,16 @@
+{
+ "perda_teste": 0.1825,
+ "perplexidade_teste": 1.2,
+ "melhor_perda_validacao": 0.1707,
+ "intencao_geracao": 0.9667,
+ "atividade": 0.9901,
+ "baseline_intencao_palavras_chave": 0.3448,
+ "baseline_atividade_rotina": 0.3333,
+ "terminou_sozinho": 1.0,
+ "respostas_distintas": 0.8667,
+ "ficha_exata": 0.88,
+ "perguntas_reais": 1.0,
+ "fora_do_assunto": 0.85,
+ "parametros": 276160,
+ "experimento_escolhido": "lr_3e-3"
+}

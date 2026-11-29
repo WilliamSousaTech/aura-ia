@@ -1,0 +1,172 @@
+{
+ "dataset": "aura-quarto-v20261128",
+ "fonte": "ESP32 + DHT11 (temperatura e umidade) + LDR (luz) -> Firebase Realtime Database (/leituras); relatos de atividade pelo celular (/atividades). Texto das conversas: gramática escrita pelos autores.",
+ "permissao": "Dados do próprio autor, coletados no próprio quarto, para uso acadêmico. Não publicados no Git (ficam no DVC local), porque revelam a rotina de uma pessoa.",
+ "gerado_em": "2026-11-28T17:11:32+00:00",
+ "raw": {
+  "atividades.csv": {
+   "sha256": "c4db917be262b042972ec52231732da3f2b81e370de2ffab5d674d7b204a674d",
+   "bytes": 86
+  },
+  "leituras.csv": {
+   "sha256": "6b786ee5d6e9c70cf1bc789de234b3bcae6e9fa636b9e858e02ed762ee02a002",
+   "bytes": 197786
+  }
+ },
+ "qualidade_leituras": {
+  "linhas_brutas": 4427,
+  "esquema_ok": true,
+  "invalidas": 0,
+  "nao_numericas": 0,
+  "fora_de_faixa": 0,
+  "duplicadas": 0,
+  "fora_de_ordem": 0,
+  "saltos_suspeitos_temp": 0,
+  "buracos": 2,
+  "maior_buraco_s": 111,
+  "linhas_limpas": 4427,
+  "inicio_utc": "2026-11-23T21:52:40+00:00",
+  "fim_utc": "2026-11-26T23:17:30+00:00",
+  "dias": 3.06,
+  "temp_c_min": 30.1,
+  "temp_c_max": 39.3,
+  "temp_c_media": 34.73,
+  "umid_pct_min": 18.6,
+  "umid_pct_max": 65.0,
+  "umid_pct_media": 41.5,
+  "ldr_min": 0,
+  "ldr_max": 4088,
+  "ldr_media": 906.8
+ },
+ "qualidade_atividades": {
+  "linhas_brutas": 3,
+  "invalidas": 0,
+  "desconhecidas": 0,
+  "duplicadas": 0,
+  "linhas_limpas": 3
+ },
+ "alvo": "sequência de tokens: intenção, atividade e resposta (modelo de linguagem causal)",
+ "split": {
+  "estrategia": "cronológica: 70 % mais antigas = treino, 15 % = validação, 15 % mais recentes = teste; exemplos de cobertura (horários sorteados) só no treino; vocabulário só do treino",
+  "partes": {
+   "treino": {
+    "exemplos": 9000,
+    "intencoes": {
+     "relato": 1415,
+     "plano": 573,
+     "umidade": 552,
+     "saudacao": 552,
+     "desconhecida": 530,
+     "agenda": 528,
+     "ensinar": 522,
+     "temperatura": 516,
+     "ambiente": 514,
+     "outro_momento": 483,
+     "conselho": 478,
+     "rotina": 458,
+     "luz": 454,
+     "perguntar_fato": 444,
+     "ajuda": 349,
+     "semana": 340,
+     "comentario": 292
+    },
+    "origens": {
+     "real": 6000,
+     "cobertura": 3000
+    }
+   },
+   "validacao": {
+    "exemplos": 600,
+    "intencoes": {
+     "relato": 98,
+     "plano": 53,
+     "ensinar": 40,
+     "desconhecida": 40,
+     "umidade": 37,
+     "agenda": 36,
+     "saudacao": 35,
+     "perguntar_fato": 34,
+     "outro_momento": 33,
+     "ajuda": 31,
+     "temperatura": 28,
+     "ambiente": 27,
+     "luz": 25,
+     "conselho": 24,
+     "semana": 23,
+     "rotina": 23,
+     "comentario": 13
+    },
+    "origens": {
+     "real": 600
+    }
+   },
+   "teste": {
+    "exemplos": 609,
+    "intencoes": {
+     "relato": 122,
+     "desconhecida": 43,
+     "ambiente": 40,
+     "conselho": 37,
+     "temperatura": 36,
+     "saudacao": 34,
+     "plano": 34,
+     "agenda": 34,
+     "perguntar_fato": 32,
+     "ensinar": 32,
+     "rotina": 29,
+     "luz": 29,
+     "umidade": 27,
+     "outro_momento": 23,
+     "ajuda": 23,
+     "semana": 20,
+     "comentario": 14
+    },
+    "origens": {
+     "real": 600,
+     "relato": 9
+    }
+   }
+  }
+ },
+ "parametros": {
+  "semente": 42,
+  "n_treino": 6000,
+  "n_validacao": 600,
+  "n_teste": 600,
+  "n_cobertura": 3000
+ },
+ "sensor": {
+  "incerteza": "DHT11: ±2 °C, ±5 %",
+  "faixas_validas": {
+   "temp_c": [
+    0.0,
+    60.0
+   ],
+   "umid_pct": [
+    0.0,
+    100.0
+   ],
+   "ldr": [
+    0,
+    4095
+   ]
+  }
+ },
+ "cinco_vs": {
+  "volume": "4427 leituras (3.06 dias) e 10209 exemplos de conversa; cabe em memória (CPU).",
+  "velocidade": "1 leitura a cada ~60 s (cerca de 1.440 por dia), em tempo real no Firebase; o treino é em lote (batch), quando há dados novos.",
+  "variedade": "séries numéricas (CSV), eventos de atividade (CSV), rotina (YAML), gramática de conversa (YAML), JSON do Firebase e texto digitado pela pessoa.",
+  "veracidade": "DHT11 erra ±2 °C e ±5 %; perto do ESP32 ele esquenta; há buracos de conexão e relatos que podem estar errados (por isso a confirmação antes de gravar).",
+  "valor": "responder sobre o ambiente do quarto e a rotina de estudo, com dicas e lembretes."
+ },
+ "limitacoes_conhecidas": [
+  "Poucos dias de dados: horários raros da semana aparecem pouco ou nada no teste.",
+  "As respostas vêm de uma gramática; o modelo aprende a combiná-las, não conhecimento geral.",
+  "Rótulos de atividade vêm da rotina cadastrada e dos relatos (avaliação parcialmente circular)."
+ ],
+ "qualidade_conversas": {
+  "linhas_brutas": 0,
+  "invalidas": 0,
+  "linhas_limpas": 0
+ }
+}
