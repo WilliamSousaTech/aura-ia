@@ -16,7 +16,7 @@ from typing import Iterable, List, Sequence
 
 from ia import contexto as c
 
-ESPECIAIS = ("<pad>", "<unk>", "<bos>", "<eos>", "<usuario>", "<intencao>", "<atividade>", "<resposta>")
+ESPECIAIS = ("<pad>", "<unk>", "<bos>", "<eos>", "<usuario>", "<intencao>", "<atividade>", "<resposta>", "<ficha>")
 VERSAO = 1
 
 
@@ -72,7 +72,7 @@ def construir_vocabulario(atividades: Iterable[str], palavras_usuario: Iterable[
     atividades = sorted(set(atividades) | {"livre"})
     fixos = (list(ESPECIAIS) + list(c.TOKENS_CONTEXTO) + list(c.INTENCAO_TOKENS)
              + [c.token_atividade(a) for a in atividades] + [c.token_relato(a) for a in atividades if a != "livre"]
-             + list(c.MARCADORES))
+             + list(c.MARCADORES) + list(c.FICHA_TOKENS))
     ja = set(fixos)
     palavras = sorted((set(palavras_usuario) | set(palavras_resposta)) - ja)
     return Vocabulario(fixos + palavras)

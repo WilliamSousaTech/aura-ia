@@ -35,6 +35,7 @@ class Geracao:
     prob_atividade: float          # probabilidade entre as atividades possíveis (0..1)
     resposta: Tuple[str, ...]      # tokens da resposta (com marcadores ainda sem valor)
     terminou: bool                 # True se o modelo emitiu <eos>; False se foi cortado
+    ficha: Tuple[str, ...] = ()    # o que o modelo extraiu da frase (f_dia_hoje, f_oque, <c5>, ...)
 
 
 def _softmax(x: np.ndarray) -> np.ndarray:
@@ -53,18 +54,22 @@ class Gerador:
             raise ValueError("vocabulário sem tokens de atividade")
         fixos = [t for t in vocab.itos if t in ("<pad>", "<unk>", "<bos>", "<usuario>", "<intencao>", "<atividade>",
                                                 "<resposta>") or t in c.TOKENS_CONTEXTO or t in c.INTENCAO_TOKENS
-                 or t.startswith("a_") or t.startswith("r_")]
+                 or t.startswith("a_") or t.startswith("r_") or t in c.FICHA_TOKENS or t == sq.MARCADOR_FICHA]
         self.proibidos_fixos = set(vocab.ids_de(fixos))
         self.id_eos = vocab.stoi["<eos>"]
         self.ids_marcador = {m: vocab.stoi[m] for m in c.MARCADORES}
+        self.id_ficha, self.id_resposta = vocab.stoi[sq.MARCADOR_FICHA], vocab.stoi[sq.MARCADOR_RESPOSTA]
+        self.ids_ficha_sem_copia = [vocab.stoi[t] for t in c.FICHA_TOKENS if t not in c.COPIAS]
+        self.ids_copia = [vocab.stoi[t] for t in c.COPIAS]
 
     def gerar(self, tokens_contexto: Iterable[str], tokens_usuario: Iterable[str], valores_disponiveis: Iterable[str] = (),
               temperatura: float = TEMPERATURA_PADRAO, top_k: int = TOP_K_PADRAO, semente: Optional[int] = None,
               max_resposta: int = sq.MAX_RESPOSTA, proibir_marcadores_sem_valor: bool = True) -> Geracao:
         v = self.vocab
         rng = np.random.default_rng(semente)
-        ids = v.codificar(sq.prompt(list(tokens_contexto), list(tokens_usuario)))
-        if len(ids) + 4 + max_resposta + 1 > sq.BLOCK_SIZE:
+        tokens_usuario = list(tokens_usuario)
+        ids = v.codificar(sq.prompt(list(tokens_contexto), tokens_usuario))
+        if len(ids) + 5 + max_resposta + 1 > sq.BLOCK_SIZE:
             raise ValueError("prompt grande demais para o tamanho do modelo")
 
         probs = _softmax(np.asarray(self.logits_fn(ids))[self.ids_intencao])
@@ -76,7 +81,21 @@ class Gerador:
         k = int(np.argmax(probs))
         atividade = c.slug_da_atividade(v.token(self.ids_atividade[k]))
         p_atividade = float(probs[k])
-        ids += [self.ids_atividade[k], v.stoi[sq.MARCADOR_RESPOSTA]]
+        ids += [self.ids_atividade[k], self.id_ficha]
+
+        # FICHA: escolha gulosa entre os tokens de ficha; ponteiros só para posições que existem na frase
+        n_palavras = len(tokens_usuario)
+        validos = self.ids_ficha_sem_copia + self.ids_copia[:n_palavras] + [self.id_resposta]
+        ficha: List[str] = []
+        while len(ficha) < c.MAX_FICHA:
+            notas = np.asarray(self.logits_fn(ids), dtype=np.float64)[validos]
+            escolhido = validos[int(np.argmax(notas))]
+            ids.append(escolhido)
+            if escolhido == self.id_resposta:
+                break
+            ficha.append(v.token(escolhido))
+        else:
+            ids.append(self.id_resposta)
 
         proibidos = set(self.proibidos_fixos)
         if proibir_marcadores_sem_valor:
@@ -95,7 +114,7 @@ class Gerador:
                 terminou = True
                 break
             resposta.append(v.token(token))
-        return Geracao(intencao, p_intencao, atividade, p_atividade, tuple(resposta), terminou)
+        return Geracao(intencao, p_intencao, atividade, p_atividade, tuple(resposta), terminou, tuple(ficha))
 
     def _escolher(self, notas: np.ndarray, temperatura: float, top_k: int, rng: np.random.Generator) -> int:
         finitas = np.isfinite(notas)

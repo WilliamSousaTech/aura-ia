@@ -26,8 +26,8 @@ def roteiro(falas, preferido=None, ruido=0.0):
 
 def _falas(intencao, atividade, palavras, tam_prompt=10):
     """Roteiro completo para um prompt com `tam_prompt` tokens (<bos> + 6 + <usuario> + 1 palavra + <intencao> = 10)."""
-    f = {tam_prompt: f"i_{intencao}", tam_prompt + 2: f"a_{atividade}"}
-    pos = tam_prompt + 4
+    f = {tam_prompt: f"i_{intencao}", tam_prompt + 2: f"a_{atividade}", tam_prompt + 4: "<resposta>"}
+    pos = tam_prompt + 5                            # <atividade> a_x <ficha> <resposta> e então as palavras
     for p in palavras:
         f[pos] = p
         pos += 1
@@ -127,3 +127,18 @@ def test_nenhuma_palavra_possivel_encerra_com_eos():
         return n
     g = Gerador(VOCAB, fn).gerar(CTX, ["oi"], temperatura=0.5)
     assert g.terminou and g.resposta == ()
+
+
+
+def test_ficha_sai_antes_da_resposta_e_ponteiro_so_aponta_palavra_que_existe():
+    f = {10: "i_plano", 12: "a_estudo", 14: "f_dia_hoje", 15: "f_oque", 16: "<c9>", 17: "<resposta>", 18: "ok",
+         19: "<eos>"}
+    g = Gerador(VOCAB, roteiro(f)).gerar(CTX, ["oi"], set(), temperatura=0)
+    assert g.ficha[:2] == ("f_dia_hoje", "f_oque") and "<c9>" not in g.ficha     # a frase só tem 1 palavra (<c0>)
+    assert all(t not in c.FICHA_TOKENS for t in g.resposta)
+
+
+def test_ficha_nunca_passa_do_limite():
+    g = Gerador(VOCAB, roteiro({10: "i_plano", 12: "a_estudo"}, preferido="f_rep")).gerar(CTX, ["oi"], set(),
+                                                                                       temperatura=0)
+    assert len(g.ficha) == c.MAX_FICHA and set(g.ficha) == {"f_rep"} and "f_rep" not in g.resposta

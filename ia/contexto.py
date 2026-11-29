@@ -41,10 +41,13 @@ LUZ_TOKENS = tuple(f"l_{n}" for n in regras.LUZ_NOMES) + ("l_nd",)
 # O que a pessoa quis dizer. O modelo gera esse token ANTES da atividade e da resposta.
 # Versão do FORMATO da sequência (contexto + intenções). Mudou -> modelos antigos não servem e o servidor recusa.
 # 1: contexto de 6 tokens, 9 intenções.  2: contexto de 8 tokens (período e aviso), 13 intenções, <prox>/<tempo>.
-VERSAO_FORMATO = 2
+# 3: memória da Aura: 17 intenções, a FICHA (o que o modelo extrai da frase) e os marcadores <evento>/<fato>/<info>.
+VERSAO_FORMATO = 3
 
 INTENCOES = ("relato", "saudacao", "umidade", "temperatura", "luz", "ambiente", "conselho", "rotina", "agenda",
-             "outro_momento", "comentario", "ajuda", "desconhecida")
+             "outro_momento", "comentario", "ajuda", "desconhecida", "plano", "ensinar", "semana", "perguntar_fato")
+# plano: "mais tarde vou à igreja" | ensinar: "meu professor de MLOps é o Gabriel" | semana: "quais aulas tenho na semana"
+# perguntar_fato: "quem é o professor de MLOps?"
 INTENCAO_TOKENS = tuple(f"i_{i}" for i in INTENCOES)
 
 PERIODOS = ("madrugada", "manha", "tarde", "noite")
@@ -55,7 +58,21 @@ MARCADOR_TEMP = "<temp>"
 MARCADOR_UMID = "<umid>"
 MARCADOR_PROX = "<prox>"      # nome da próxima atividade da rotina (o servidor preenche)
 MARCADOR_TEMPO = "<tempo>"    # quanto falta para ela, ex.: "1 h 53 min" (o servidor preenche)
-MARCADORES = (MARCADOR_TEMP, MARCADOR_UMID, MARCADOR_PROX, MARCADOR_TEMPO)
+MARCADOR_EVENTO = "<evento>"  # o plano que a pessoa contou, montado da ficha (ex.: "igreja, hoje à tarde")
+MARCADOR_FATO = "<fato>"      # o que ela ensinou (ex.: "o professor de MLOps é Gabriel")
+MARCADOR_INFO = "<info>"      # a resposta tirada da memória/rotina (ex.: a lista das aulas da semana)
+MARCADORES = (MARCADOR_TEMP, MARCADOR_UMID, MARCADOR_PROX, MARCADOR_TEMPO, MARCADOR_EVENTO, MARCADOR_FATO,
+              MARCADOR_INFO)
+
+# FICHA: o que o modelo extrai da frase da pessoa, antes de responder. Palavras novas (igreja, Gabriel) não estão no
+# vocabulário; o modelo APONTA a posição delas na frase com <c0>, <c1>... e o servidor copia a palavra original.
+MAX_FICHA = 12
+DIAS_FICHA = ("hoje", "amanha") + tuple(DIAS)
+PERIODOS_FICHA = ("manha", "tarde", "noite")
+CAMPOS_FICHA = ("f_oque", "f_materia", "f_prof")         # depois de cada um vêm os ponteiros <cN>
+COPIAS = tuple(f"<c{i}>" for i in range(14))             # até 12 palavras + "?" (e folga)
+FICHA_TOKENS = (tuple(f"f_dia_{d}" for d in DIAS_FICHA) + ("f_rep",) + tuple(f"f_per_{p}" for p in PERIODOS_FICHA)
+                + tuple(f"f_h_{h}" for h in range(24)) + CAMPOS_FICHA + COPIAS)
 
 TOKENS_CONTEXTO = (DIA_TOKENS + HORA_TOKENS + PERIODO_TOKENS + (RELATO_NENHUM,) + SENSOR_TOKENS + TEMP_TOKENS
                    + UMID_TOKENS + LUZ_TOKENS)
