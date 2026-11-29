@@ -106,3 +106,81 @@ def test_sem_leitura_nao_cita_dht11_e_marcador_nunca_aparece():
 @pytest.mark.parametrize("texto", ["", "   ", "???", None])
 def test_pergunta_vazia_vai_para_as_regras(texto):
     assert responder_com({})(texto, estado(), CFG)["resposta"] == "RESERVA"
+
+
+@pytest.mark.parametrize("est", [None, {}, {"contexto": {"dia_semana": "xx", "hora_local": "10:00"}}])
+def test_estado_invalido_vai_para_as_regras(est):
+    assert responder_com({})("oi", est, CFG)["resposta"] == "RESERVA"
+
+
+def test_confianca_baixa_na_intencao_vai_para_as_regras():
+    fala = "como esta a umidade"
+    f = roteiro(fala, "umidade", "estudo", ["a", "umidade", "."])
+    f[9 + len(tx.tokens_usuario(fala))] = ("i_umidade", "i_temperatura", "i_luz")      # 3 intenções empatadas: 33 % cada
+    assert responder_com(f)(fala, estado(), CFG)["resposta"] == "RESERVA"
+
+
+def test_confianca_media_na_intencao_ainda_usa_o_modelo():
+    fala = "como esta a umidade"
+    f = roteiro(fala, "umidade", "estudo", ["a", "umidade", "."])
+    f[9 + len(tx.tokens_usuario(fala))] = ("i_umidade", "i_temperatura")                # 2 empatadas: 50 %
+    r = responder_com(f)(fala, estado(), CFG)
+    assert r["origem_resposta"] == "modelo" and r["confianca_intencao"] == 0.5
+    assert "Não tenho certeza de ter entendido a pergunta (confiança 50 %)" in r["incerteza"]
+
+
+def test_geracao_que_nao_termina_ou_sai_vazia_vai_para_as_regras():
+    fala = "como esta a umidade"
+    assert responder_com(roteiro(fala, "umidade", "estudo", ["a", "umidade"], eos=False))(fala, estado(), CFG)["resposta"] == "RESERVA"
+    assert responder_com(roteiro(fala, "umidade", "estudo", []))(fala, estado(), CFG)["resposta"] == "RESERVA"
+
+
+def test_erro_inesperado_no_modelo_vai_para_as_regras_e_e_registrado(caplog):
+    with caplog.at_level(logging.ERROR, logger="servidor.respostas_modelo"):
+        r = responder_com({}, quebra=True)("oi tudo bem", estado(), CFG)
+    assert r["resposta"] == "RESERVA"
+    assert "oi tudo bem" not in caplog.text            # a pergunta não vai para o log
+
+
+def test_resposta_do_modelo_tem_as_chaves_do_contrato():
+    fala = "como esta a umidade"
+    r = responder_com(roteiro(fala, "umidade", "estudo", ["a", "umidade", "."]))(fala, estado(), CFG)
+    assert {"resposta", "origem_resposta", "incerteza", "intencao"} <= set(r)
+    assert isinstance(r["resposta"], str) and r["resposta"][0].isupper()
+
+
+# ------------------------------------------------------------------ ResponderPadrao
+def test_nao_le_nada_ao_criar_e_sem_pasta_usa_as_regras(tmp_path, caplog):
+    padrao = rm.ResponderPadrao(tmp_path / "nao_existe", fallback=regra_de_reserva)
+    assert padrao._responder is None
+    with caplog.at_level(logging.WARNING, logger="servidor.respostas_modelo"):
+        assert padrao("oi", estado(), CFG)["resposta"] == "RESERVA"
+    assert padrao.motivo_sem_modelo == "FileNotFoundError" and "usando respostas por regras" in caplog.text
+
+
+def test_pasta_vem_da_variavel_de_ambiente(tmp_path):
+    padrao = rm.ResponderPadrao(env={"MODELO_DIR": str(tmp_path / "x")}, fallback=regra_de_reserva)
+    assert padrao._pasta_do_modelo() == tmp_path / "x"
+    assert rm.ResponderPadrao(env={}, fallback=regra_de_reserva)._pasta_do_modelo() == rm.PASTA_PADRAO
+
+
+@pytest.mark.parametrize("config", ["{nao e json", json.dumps({"arquitetura": {}}), json.dumps([])])
+def test_pasta_estragada_usa_as_regras(tmp_path, config):
+    (tmp_path / "config.json").write_text(config, encoding="utf-8")
+    padrao = rm.ResponderPadrao(tmp_path, fallback=regra_de_reserva)
+    assert padrao("oi", estado(), CFG)["resposta"] == "RESERVA"
+    assert padrao.motivo_sem_modelo is not None
+
+
+def test_pesos_estragados_usam_as_regras(pasta_treinada, tmp_path):
+    import shutil
+    for nome in ("config.json", "vocab.json"):
+        shutil.copy(pasta_treinada / nome, tmp_path / nome)
+    (tmp_path / "pesos.npz").write_bytes((pasta_treinada / "pesos.npz").read_bytes()[:200])    # arquivo cortado no meio
+    padrao = rm.ResponderPadrao(tmp_path, fallback=regra_de_reserva)
+    assert padrao("oi", estado(), CFG)["resposta"] == "RESERVA" and padrao.motivo_sem_modelo == "ValueError"
+
+
+def test_padrao_sem_pasta_no_repositorio_responde_pelas_regras():
+    r = rm.ResponderPadrao(RAIZ / "pasta_que_nao_existe")("oi", estado(), CFG)
+    assert r["origem_resposta"] == rr.ORIGEM
