@@ -108,3 +108,35 @@ def test_contexto_de_leitura_na_virada_do_dia():
 
 def _estado(leitura, dia="qua", hora="10:07"):
     return {"leitura": leitura, "contexto": {"dia_semana": dia, "hora_local": hora}}
+
+
+def test_contexto_de_estado_com_leitura():
+    est = _estado({"ha_segundos": 20, "temp_c": 24.0, "umid_pct": 28.0, "ldr": 3000})
+    x = c.contexto_de_estado(est, CFG)
+    assert x.tokens == ("d_qua", "h10", "s_ok", "t_amena", "u_seca", "l_alta")
+
+
+def test_contexto_de_estado_sem_leitura():
+    assert c.contexto_de_estado(_estado(None), CFG).sensor == "s_nd"
+
+
+@pytest.mark.parametrize("estado", [None, {}, {"contexto": None}, _estado(None, dia="xxx"), _estado(None, hora="abc"),
+                                    _estado(None, hora=None), "texto", 5])
+def test_contexto_de_estado_invalido(estado):
+    with pytest.raises(ValueError):
+        c.contexto_de_estado(estado, CFG)
+
+
+def test_tokens_de_intencao_e_atividade():
+    assert c.token_intencao("umidade") == "i_umidade"
+    with pytest.raises(ValueError):
+        c.token_intencao("xyz")
+    assert c.token_atividade("faculdade") == "a_faculdade"
+    assert c.slug_da_atividade("a_faculdade") == "faculdade"
+    with pytest.raises(ValueError):
+        c.slug_da_atividade("faculdade")
+
+
+@pytest.mark.parametrize("v, texto", [(29.44, "29,4"), (40.0, "40,0"), (0.05, "0,1"), (-3.2, "-3,2")])
+def test_formatar_valor(v, texto):
+    assert c.formatar_valor(v) == texto
