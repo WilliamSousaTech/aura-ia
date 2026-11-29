@@ -41,7 +41,7 @@ from ia.gerar import Gerador
 from ia.vocab import Vocabulario, construir_vocabulario
 
 PASTA_PADRAO = "modelo"
-VERSAO_MODELO = 1
+VERSAO_MODELO = c.VERSAO_FORMATO
 AVISO_PROTOTIPO = ("Protótipo de estudante em calibração. O texto de treino vem de uma gramática escrita pelos autores "
                    "e das leituras reais do ESP32; o modelo não foi validado por especialista.")
 
@@ -164,15 +164,48 @@ def acuracia_com_resposta_certa_na_entrada(modelo, vocab: Vocabulario, dados) ->
 
 
 def _marcadores(contexto: Sequence[str]) -> set:
-    """Marcadores que existem para este contexto (como em Contexto.valores, mas a partir dos tokens)."""
-    if contexto[2] == "s_nd":
-        return set()
-    saida = set()
-    if contexto[3] != "t_nd":
+    """Marcadores que existem para este contexto (como em Contexto.valores, mas a partir dos tokens).
+
+    A próxima atividade (<prox>, <tempo>) sempre existe na rotina usada no treino."""
+    saida = {c.MARCADOR_PROX, c.MARCADOR_TEMPO}
+    if "s_nd" in contexto:
+        return saida
+    if "t_nd" not in contexto:
         saida.add(c.MARCADOR_TEMP)
-    if contexto[4] != "u_nd":
+    if "u_nd" not in contexto:
         saida.add(c.MARCADOR_UMID)
     return saida
+
+
+# Perguntas reais feitas no celular (prints de 26/11/2026) e a intenção certa. Teste de regressão: mede se o modelo
+# novo acerta exatamente os casos em que o anterior errou.
+PERGUNTAS_REAIS = (
+    ("Agora estou em casa", "relato"), ("Agora estou na aula do Gabriel, mlops", "relato"),
+    ("Amanhã quais meus compromissos??", "agenda"), ("Hoje a noite tenho compromisso?", "agenda"),
+    ("Hoje a noite", "agenda"), ("Como estava a temperatura semana passada?", "outro_momento"),
+    ("Como estava a temperatura ontem à tarde", "outro_momento"), ("O que é redes neurais", "desconhecida"),
+    ("Na faculdade não é ventilador, é ar-condicionado", "comentario"), ("Obrigado!", "comentario"),
+    ("Ola", "saudacao"), ("Como está a umidade?", "umidade"),
+)
+CONTEXTO_DOS_PRINTS = ("d_qui", "h18", "p_noite", "r_compromisso", "s_ok", "t_muito_quente", "u_seca", "l_baixa")
+
+
+def avaliar_perguntas(modelo, vocab: Vocabulario, casos: Sequence[Tuple[str, str]], contexto=CONTEXTO_DOS_PRINTS,
+                      semente: int = 0) -> Dict[str, object]:
+    """Intenção que o modelo escolhe para cada frase (num mesmo contexto) e a taxa de acerto."""
+    def logits_fn(ids: List[int]) -> np.ndarray:
+        with torch.no_grad():
+            return modelo(torch.tensor([ids], dtype=torch.long))[0, -1].numpy()
+
+    gerador = Gerador(vocab, logits_fn)
+    contexto = tuple(t if t in vocab.stoi else c.RELATO_NENHUM for t in contexto)
+    linhas = []
+    for i, (frase, esperada) in enumerate(casos):
+        g = gerador.gerar(contexto, tx.tokens_usuario(frase), _marcadores(contexto), semente=semente + i)
+        linhas.append({"pergunta": frase, "esperada": esperada, "modelo": g.intencao,
+                       "confianca": round(g.prob_intencao, 2), "acertou": g.intencao == esperada,
+                       "resposta": tx.juntar_resposta(g.resposta)})
+    return {"acerto": sum(x["acertou"] for x in linhas) / max(1, len(linhas)), "casos": linhas}
 
 
 def avaliar_geracao(modelo, vocab: Vocabulario, exemplos: Sequence[gc.Exemplo], respostas_do_treino: set, n: int = 150,
@@ -275,6 +308,9 @@ def executar(leituras, cfg_sensores: dict, rotina: ro.Rotina, relatos, pasta_sai
     respostas_treino = {e.resposta for e in corpus["treino"]}
     gen, amostras = avaliar_geracao(modelo, vocab, corpus["teste"], respostas_treino, n_geracao, semente)
     base = baselines(corpus["treino"], corpus["teste"], rotina)
+    reais = avaliar_perguntas(modelo, vocab, PERGUNTAS_REAIS, semente=semente)
+    fora = avaliar_perguntas(modelo, vocab, [(f, "desconhecida") for f in g["usuario"]["desconhecida_teste"]],
+                             semente=semente)
     dias = (max(x.ts for x in leituras) - min(x.ts for x in leituras)) / 86400
     relatorio = {
         "parametros": mdl.contar_parametros(modelo), "vocabulario": len(vocab), "passos_feitos": historico[-1]["passo"],
@@ -282,6 +318,7 @@ def executar(leituras, cfg_sensores: dict, rotina: ro.Rotina, relatos, pasta_sai
         "exemplos": {p: len(corpus[p]) for p in gc.PARTES}, "perda_inicial_esperada": round(math.log(len(vocab)), 4),
         "perda_teste": round(perda_teste, 4), "perplexidade_teste": round(math.exp(perda_teste), 3),
         "acuracia_teste_com_roteiro_certo": tf, "geracao_no_teste": gen, "baselines_no_teste": base,
+        "perguntas_reais": reais, "fora_do_assunto_nunca_vistas": fora,
         "historico": historico, "amostras": amostras,
         "avisos": [
             AVISO_PROTOTIPO,
@@ -305,7 +342,15 @@ def imprimir_relatorio(r: dict, log: Callable[[str], None] = print) -> None:
     log(f"atividade: modelo {pct(t['atividade'])} | só pela rotina {pct(b['atividade_so_pela_rotina'])} | "
         f"mais frequente {pct(b['atividade_mais_frequente'])}")
     log(f"gerando de verdade ({gen['exemplos']} casos): terminou sozinho {pct(gen['terminou_sozinho'])} | "
-        f"frases novas {pct(gen['frases_novas'])} | marcadores corretos sem a trava {pct(gen['marcadores_corretos_sem_trava'])}")
+        f"frases novas {pct(gen['frases_novas'])} | respostas distintas {pct(gen['respostas_distintas'])} | "
+        f"marcadores corretos sem a trava {pct(gen['marcadores_corretos_sem_trava'])}")
+    if "perguntas_reais" in r:
+        fora = r["fora_do_assunto_nunca_vistas"]
+        log(f"fora do assunto (20 perguntas nunca vistas no treino): recusou {pct(fora['acerto'])}")
+        log(f"perguntas reais dos prints: acertou a intenção em {pct(r['perguntas_reais']['acerto'])}")
+        for x in r["perguntas_reais"]["casos"]:
+            log(f"  {'ok ' if x['acertou'] else 'ERRO'} {x['pergunta']!r} -> {x['modelo']} ({int(100 * x['confianca'])}%)"
+                f" | {x['resposta']}")
     log("\nExemplos gerados pelo modelo:")
     for a in r["amostras"][:5]:
         log(f"  [{a['contexto']}] pessoa: {a['pessoa']!r}\n    -> {a['intencao']} | {a['atividade']} "

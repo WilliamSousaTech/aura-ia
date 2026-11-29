@@ -73,7 +73,9 @@ def test_lr_aquece_e_depois_cai():
 
 
 def test_treino_reduz_o_erro_e_aprende_intencao_e_atividade(tmp_path):
-    rel = tr.executar(leituras(), CFG, ROTINA, [], tmp_path / "m", passos=250, lote=32, semente=1, log=lambda s: None, **PEQUENO)
+    # 13 intenções e uma gramática grande: com menos de ~500 passos o aquecimento do lr ainda domina
+    rel = tr.executar(leituras(), CFG, ROTINA, [], tmp_path / "m", passos=600, lote=32, semente=1, log=lambda s: None,
+                      **{**PEQUENO, "n_treino": 2000})
     assert rel["perda_teste"] < 0.25 * rel["perda_inicial_esperada"]
     t, b = rel["acuracia_teste_com_roteiro_certo"], rel["baselines_no_teste"]
     assert t["intencao"] > 0.9 and t["intencao"] > b["intencao_mais_frequente"] + 0.3
@@ -128,9 +130,10 @@ def test_baselines_tem_as_quatro_comparacoes(corpus_e_vocab):
 
 
 def test_marcadores_do_contexto():
-    assert tr._marcadores(("d_qua", "h10", "s_ok", "t_amena", "u_seca", "l_media")) == {"<temp>", "<umid>"}
-    assert tr._marcadores(("d_qua", "h10", "s_ok", "t_nd", "u_seca", "l_media")) == {"<umid>"}
-    assert tr._marcadores(("d_qua", "h10", "s_nd", "t_nd", "u_nd", "l_nd")) == set()
+    sempre = {"<prox>", "<tempo>"}            # a próxima atividade vem da rotina, não do sensor
+    assert tr._marcadores(("d_qua", "h10", "p_manha", "r_nenhum", "s_ok", "t_amena", "u_seca", "l_media")) == {"<temp>", "<umid>"} | sempre
+    assert tr._marcadores(("d_qua", "h10", "p_manha", "r_nenhum", "s_ok", "t_nd", "u_seca", "l_media")) == {"<umid>"} | sempre
+    assert tr._marcadores(("d_qua", "h10", "p_manha", "r_nenhum", "s_nd", "t_nd", "u_nd", "l_nd")) == sempre
 
 
 def test_linha_de_comando_e_erro_claro_sem_dados(tmp_path, monkeypatch, capsys):
