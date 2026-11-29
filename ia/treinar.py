@@ -93,8 +93,9 @@ def perda_media(modelo: mdl.TransformerPequeno, dados, lote: int = 256) -> float
 
 def treinar(corpus_treino, dados_val, vocab: Vocabulario, cfg: mdl.ConfigModelo, passos: int = 3000, lote: int = 64,
             lr: float = 3e-3, semente: int = 42, avaliar_a_cada: int = 200, paciencia: int = 6,
-            log: Callable[[str], None] = lambda s: None) -> Tuple[mdl.TransformerPequeno, List[dict]]:
-    """Treina e devolve (melhor modelo pela validação, histórico)."""
+            log: Callable[[str], None] = lambda s: None,
+            ao_avaliar: Optional[Callable[[dict], None]] = None) -> Tuple[mdl.TransformerPequeno, List[dict]]:
+    """Treina e devolve (melhor modelo pela validação, histórico). `ao_avaliar(reg)` recebe cada ponto da curva."""
     random.seed(semente)
     np.random.seed(semente)
     torch.manual_seed(semente)
@@ -125,6 +126,8 @@ def treinar(corpus_treino, dados_val, vocab: Vocabulario, cfg: mdl.ConfigModelo,
                    "perda_validacao": round(p_val, 4), "segundos": round(time.perf_counter() - inicio, 1)}
             perdas_recentes = []
             historico.append(reg)
+            if ao_avaliar is not None:
+                ao_avaliar(reg)
             log(f"passo {passo:5d} | treino {reg['perda_treino']:.4f} | validação {reg['perda_validacao']:.4f} "
                 f"| {reg['segundos']}s")
             if p_val < melhor - 1e-4:
@@ -166,8 +169,9 @@ def acuracia_com_resposta_certa_na_entrada(modelo, vocab: Vocabulario, dados) ->
 def _marcadores(contexto: Sequence[str]) -> set:
     """Marcadores que existem para este contexto (como em Contexto.valores, mas a partir dos tokens).
 
-    A próxima atividade (<prox>, <tempo>) sempre existe na rotina usada no treino."""
-    saida = {c.MARCADOR_PROX, c.MARCADOR_TEMPO}
+    A próxima atividade (<prox>, <tempo>) sempre existe na rotina usada no treino; <evento>/<fato>/<info> vêm da
+    ficha e da memória (o servidor confere se existem antes de responder)."""
+    saida = {c.MARCADOR_PROX, c.MARCADOR_TEMPO, c.MARCADOR_EVENTO, c.MARCADOR_FATO, c.MARCADOR_INFO}
     if "s_nd" in contexto:
         return saida
     if "t_nd" not in contexto:
@@ -186,6 +190,10 @@ PERGUNTAS_REAIS = (
     ("Como estava a temperatura ontem à tarde", "outro_momento"), ("O que é redes neurais", "desconhecida"),
     ("Na faculdade não é ventilador, é ar-condicionado", "comentario"), ("Obrigado!", "comentario"),
     ("Ola", "saudacao"), ("Como está a umidade?", "umidade"),
+    # prints de 28/11/2026 (memória da Aura)
+    ("Como vc se chama?", "ajuda"), ("Qual as aulas tenho durante a semana?", "semana"),
+    ("Quais os professores tenho", "perguntar_fato"), ("Mais tarde irei para a igreja", "plano"),
+    ("Mais tarde vou ir para a igreja", "plano"), ("Meu professor de MLOps é o Gabriel", "ensinar"),
 )
 CONTEXTO_DOS_PRINTS = ("d_qui", "h18", "p_noite", "r_compromisso", "s_ok", "t_muito_quente", "u_seca", "l_baixa")
 
@@ -209,7 +217,7 @@ def avaliar_perguntas(modelo, vocab: Vocabulario, casos: Sequence[Tuple[str, str
 
 
 def avaliar_geracao(modelo, vocab: Vocabulario, exemplos: Sequence[gc.Exemplo], respostas_do_treino: set, n: int = 150,
-                    semente: int = 0) -> Tuple[Dict[str, float], List[dict]]:
+                    semente: int = 0, erros: Optional[list] = None) -> Tuple[Dict[str, float], List[dict]]:
     """Gera de verdade (token a token) para `n` exemplos do conjunto e mede o que importa para o servidor."""
     def logits_fn(ids: List[int]) -> np.ndarray:
         with torch.no_grad():
@@ -219,6 +227,7 @@ def avaliar_geracao(modelo, vocab: Vocabulario, exemplos: Sequence[gc.Exemplo], 
     rng = random.Random(semente)
     escolhidos = rng.sample(list(exemplos), min(n, len(exemplos)))
     ok_int = ok_ativ = terminou = novas = marcadores_ok = 0
+    n_ficha = ok_ficha = 0
     distintas = set()
     amostras: List[dict] = []
     for i, e in enumerate(escolhidos):
@@ -227,21 +236,31 @@ def avaliar_geracao(modelo, vocab: Vocabulario, exemplos: Sequence[gc.Exemplo], 
         sem_trava = gerador.gerar(e.contexto, e.usuario, disponiveis, semente=semente + i,
                                   proibir_marcadores_sem_valor=False)
         ok_int += g.intencao == e.intencao
+        if e.intencao in gc.MEMORIA:
+            n_ficha += 1
+            ok_ficha += tuple(g.ficha) == tuple(e.ficha)
         ok_ativ += g.atividade == e.atividade
         terminou += g.terminou
         novas += g.resposta not in respostas_do_treino
         distintas.add(g.resposta)
         marcadores_ok += not tx.marcadores_sem_valor(" ".join(sem_trava.resposta), {m: "" for m in disponiveis})
+        if erros is not None and (g.intencao != e.intencao or g.atividade != e.atividade):
+            erros.append({"pessoa": " ".join(e.usuario), "contexto": " ".join(e.contexto),
+                          "intencao_esperada": e.intencao, "intencao_modelo": g.intencao,
+                          "confianca_intencao": round(g.prob_intencao, 2), "atividade_esperada": e.atividade,
+                          "atividade_modelo": g.atividade, "confianca_atividade": round(g.prob_atividade, 2),
+                          "resposta": tx.juntar_resposta(g.resposta)})
         if len(amostras) < 10:
             amostras.append({"contexto": " ".join(e.contexto), "pessoa": " ".join(e.usuario),
                              "intencao": g.intencao, "atividade": g.atividade,
-                             "confianca_atividade": round(g.prob_atividade, 2),
+                             "confianca_atividade": round(g.prob_atividade, 2), "ficha": " ".join(g.ficha),
                              "resposta": tx.juntar_resposta(g.resposta)})
     n_real = len(escolhidos)
     return ({"exemplos": n_real, "intencao": ok_int / n_real, "atividade": ok_ativ / n_real,
              "terminou_sozinho": terminou / n_real, "frases_novas": novas / n_real,
              "respostas_distintas": len(distintas) / n_real,
-             "marcadores_corretos_sem_trava": marcadores_ok / n_real}, amostras)
+             "marcadores_corretos_sem_trava": marcadores_ok / n_real,
+             "ficha_exata": ok_ficha / n_ficha if n_ficha else 0.0, "exemplos_com_ficha": n_ficha}, amostras)
 
 
 _RR_PARA_NOSSA = {"saudacao": "saudacao", "historico": "desconhecida", "conselho": "conselho", "rotina": "rotina",
@@ -285,37 +304,52 @@ def salvar_modelo(pasta, modelo: mdl.TransformerPequeno, vocab: Vocabulario, ati
 # ======================================================================================
 # Linha de comando
 # ======================================================================================
-def executar(leituras, cfg_sensores: dict, rotina: ro.Rotina, relatos, pasta_saida, passos: int = 2000, lote: int = 64,
-             lr: float = 3e-3, semente: int = 42, n_treino: int = 6000, n_validacao: int = 600, n_teste: int = 600,
-             n_cobertura: int = 3000, n_embd: int = 64, n_layer: int = 3, n_head: int = 4, dropout: float = 0.1,
-             n_geracao: int = 150, log: Callable[[str], None] = print) -> dict:
+def montar_corpus(leituras, cfg_sensores: dict, rotina: ro.Rotina, relatos, semente: int = 42, n_treino: int = 6000,
+                  n_validacao: int = 600, n_teste: int = 600, n_cobertura: int = 3000, conversas=()):
+    """(corpus, atividades, gramática): a camada CURATED montada a partir das leituras (camada PROCESSED)."""
     atividades = gc.atividades_do_modelo(rotina)
     g = gc.carregar_gramatica(atividades)
     corpus = gc.construir_corpus(leituras, cfg_sensores, rotina, g, relatos, semente=semente, n_treino=n_treino,
-                                 n_validacao=n_validacao, n_teste=n_teste, n_cobertura=n_cobertura)
-    p_usuario, p_resposta = gc.palavras_do_corpus(corpus["treino"])         # vocabulário SÓ do treino
+                                 n_validacao=n_validacao, n_teste=n_teste, n_cobertura=n_cobertura,
+                                 conversas=conversas)
+    return corpus, atividades, g
+
+
+def treinar_run(corpus, atividades, passos: int = 2000, lote: int = 64, lr: float = 3e-3, semente: int = 42,
+                n_embd: int = 64, n_layer: int = 3, n_head: int = 4, dropout: float = 0.1,
+                log: Callable[[str], None] = print, ao_avaliar=None):
+    """Um experimento: vocabulário SÓ do treino, modelo com pesos aleatórios, treino, melhor ponto pela validação.
+    Não toca no TESTE. Devolve (modelo, vocab, dados codificados, histórico)."""
+    p_usuario, p_resposta = gc.palavras_do_corpus(corpus["treino"])
     vocab = construir_vocabulario(atividades, p_usuario, p_resposta)
     dados = {p: codificar_conjunto(corpus[p], vocab) for p in gc.PARTES}
     cfg = mdl.ConfigModelo(vocab_size=len(vocab), block_size=sq.BLOCK_SIZE, n_layer=n_layer, n_head=n_head,
                            n_embd=n_embd, dropout=dropout)
-    modelo_inicial = mdl.TransformerPequeno(cfg)
-    log(f"leituras: {len(leituras)} | exemplos: " + ", ".join(f"{p}={len(corpus[p])}" for p in gc.PARTES)
-        + f" | vocabulário: {len(vocab)} | parâmetros: {mdl.contar_parametros(modelo_inicial):,}".replace(",", "."))
+    log(f"exemplos: " + ", ".join(f"{p}={len(corpus[p])}" for p in gc.PARTES)
+        + f" | vocabulário: {len(vocab)} | parâmetros: {mdl.contar_parametros(mdl.TransformerPequeno(cfg)):,}".replace(",", "."))
     log(f"erro esperado de um modelo que chuta (ln do vocabulário): {math.log(len(vocab)):.3f}")
-    modelo, historico = treinar(dados["treino"], dados["validacao"], vocab, cfg, passos, lote, lr, semente, log=log)
+    modelo, historico = treinar(dados["treino"], dados["validacao"], vocab, cfg, passos, lote, lr, semente, log=log,
+                                ao_avaliar=ao_avaliar)
+    return modelo, vocab, dados, historico
+
+
+def avaliar_no_teste(modelo, vocab, dados, corpus, g, rotina: ro.Rotina, historico, semente: int = 42,
+                     n_geracao: int = 150, n_leituras: int = 0, dias: float = 0.0, n_relatos: int = 0) -> dict:
+    """Abre o TESTE (uma vez, depois da escolha do modelo) e monta o relatório completo."""
     perda_teste = perda_media(modelo, dados["teste"])
     tf = acuracia_com_resposta_certa_na_entrada(modelo, vocab, dados["teste"])
     respostas_treino = {e.resposta for e in corpus["treino"]}
-    gen, amostras = avaliar_geracao(modelo, vocab, corpus["teste"], respostas_treino, n_geracao, semente)
+    erros: List[dict] = []
+    gen, amostras = avaliar_geracao(modelo, vocab, corpus["teste"], respostas_treino, n_geracao, semente, erros)
     base = baselines(corpus["treino"], corpus["teste"], rotina)
     reais = avaliar_perguntas(modelo, vocab, PERGUNTAS_REAIS, semente=semente)
     fora = avaliar_perguntas(modelo, vocab, [(f, "desconhecida") for f in g["usuario"]["desconhecida_teste"]],
                              semente=semente)
-    dias = (max(x.ts for x in leituras) - min(x.ts for x in leituras)) / 86400
-    relatorio = {
+    return {"erros_no_teste": erros,
         "parametros": mdl.contar_parametros(modelo), "vocabulario": len(vocab), "passos_feitos": historico[-1]["passo"],
-        "leituras": len(leituras), "dias_de_dados": round(dias, 2), "relatos_reais": len(relatos),
+        "leituras": n_leituras, "dias_de_dados": round(dias, 2), "relatos_reais": n_relatos,
         "exemplos": {p: len(corpus[p]) for p in gc.PARTES}, "perda_inicial_esperada": round(math.log(len(vocab)), 4),
+        "melhor_perda_validacao": min(h["perda_validacao"] for h in historico),
         "perda_teste": round(perda_teste, 4), "perplexidade_teste": round(math.exp(perda_teste), 3),
         "acuracia_teste_com_roteiro_certo": tf, "geracao_no_teste": gen, "baselines_no_teste": base,
         "perguntas_reais": reais, "fora_do_assunto_nunca_vistas": fora,
@@ -328,6 +362,22 @@ def executar(leituras, cfg_sensores: dict, rotina: ro.Rotina, relatos, pasta_sai
             "Os exemplos de 'cobertura' (horários sorteados na semana) e a degradação do sensor são simulados.",
         ],
     }
+
+
+def executar(leituras, cfg_sensores: dict, rotina: ro.Rotina, relatos, pasta_saida, passos: int = 2000, lote: int = 64,
+             lr: float = 3e-3, semente: int = 42, n_treino: int = 6000, n_validacao: int = 600, n_teste: int = 600,
+             n_cobertura: int = 3000, n_embd: int = 64, n_layer: int = 3, n_head: int = 4, dropout: float = 0.1,
+             n_geracao: int = 150, log: Callable[[str], None] = print, rastreio=None, conversas=()) -> dict:
+    """Treino único (sem comparação de experimentos): monta o corpus, treina, avalia no teste e salva."""
+    corpus, atividades, g = montar_corpus(leituras, cfg_sensores, rotina, relatos, semente, n_treino, n_validacao,
+                                          n_teste, n_cobertura, conversas)
+    log(f"leituras: {len(leituras)}")
+    ao_avaliar = (lambda reg: rastreio.metricas(reg, reg["passo"])) if rastreio is not None else None
+    modelo, vocab, dados, historico = treinar_run(corpus, atividades, passos, lote, lr, semente, n_embd, n_layer,
+                                                  n_head, dropout, log, ao_avaliar)
+    dias = (max(x.ts for x in leituras) - min(x.ts for x in leituras)) / 86400
+    relatorio = avaliar_no_teste(modelo, vocab, dados, corpus, g, rotina, historico, semente, n_geracao,
+                                 len(leituras), dias, len(relatos))
     salvar_modelo(pasta_saida, modelo, vocab, atividades, relatorio)
     return relatorio
 
@@ -344,6 +394,9 @@ def imprimir_relatorio(r: dict, log: Callable[[str], None] = print) -> None:
     log(f"gerando de verdade ({gen['exemplos']} casos): terminou sozinho {pct(gen['terminou_sozinho'])} | "
         f"frases novas {pct(gen['frases_novas'])} | respostas distintas {pct(gen['respostas_distintas'])} | "
         f"marcadores corretos sem a trava {pct(gen['marcadores_corretos_sem_trava'])}")
+    if gen.get("exemplos_com_ficha"):
+        log(f"memória: ficha extraída exatamente certa em {pct(gen['ficha_exata'])} dos {gen['exemplos_com_ficha']} "
+            "casos (nomes e lugares do teste nunca apareceram no treino)")
     if "perguntas_reais" in r:
         fora = r["fora_do_assunto_nunca_vistas"]
         log(f"fora do assunto (20 perguntas nunca vistas no treino): recusou {pct(fora['acerto'])}")
@@ -380,8 +433,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         leituras = ler_csv(args.csv)
         relatos = gc.ler_relatos_csv(args.relatos, gc.atividades_do_modelo(rotina))
-        relatorio = executar(leituras, cfg_sensores, rotina, relatos, args.saida, args.passos, args.lote, args.lr,
-                             args.semente, n_layer=args.camadas, n_embd=args.embd, n_head=args.cabecas)
+        from coleta.preparar import validar_conversas
+        conversas, _ = validar_conversas(Path(args.relatos).parent / "conversas.jsonl")
+        from ia.rastreio import Rastreio
+        params = {"passos": args.passos, "lote": args.lote, "lr": args.lr, "semente": args.semente,
+                  "n_layer": args.camadas, "n_embd": args.embd, "n_head": args.cabecas, "dados": args.csv}
+        with Rastreio("treino-unico", params) as r:
+            relatorio = executar(leituras, cfg_sensores, rotina, relatos, args.saida, args.passos, args.lote, args.lr,
+                                 args.semente, n_layer=args.camadas, n_embd=args.embd, n_head=args.cabecas, rastreio=r,
+                                 conversas=conversas)
+            r.metricas({k: relatorio[k] for k in ("perda_teste", "perplexidade_teste", "melhor_perda_validacao")})
     except (ValueError, OSError) as e:
         print(f"Erro: {e}", file=sys.stderr)
         return 1

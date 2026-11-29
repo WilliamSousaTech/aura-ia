@@ -130,7 +130,7 @@ def test_baselines_tem_as_quatro_comparacoes(corpus_e_vocab):
 
 
 def test_marcadores_do_contexto():
-    sempre = {"<prox>", "<tempo>"}            # a próxima atividade vem da rotina, não do sensor
+    sempre = {"<prox>", "<tempo>", "<evento>", "<fato>", "<info>"}   # vêm da rotina e da memória, não do sensor
     assert tr._marcadores(("d_qua", "h10", "p_manha", "r_nenhum", "s_ok", "t_amena", "u_seca", "l_media")) == {"<temp>", "<umid>"} | sempre
     assert tr._marcadores(("d_qua", "h10", "p_manha", "r_nenhum", "s_ok", "t_nd", "u_seca", "l_media")) == {"<umid>"} | sempre
     assert tr._marcadores(("d_qua", "h10", "p_manha", "r_nenhum", "s_nd", "t_nd", "u_nd", "l_nd")) == sempre
