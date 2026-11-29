@@ -62,3 +62,49 @@ def test_sem_leitura_tudo_vira_nd_e_nao_ha_valores():
     assert x.tokens == ("d_dom", "h23", "s_nd", "t_nd", "u_nd", "l_nd")
     assert x.valores == {}
     assert x.temp is None and x.umid is None
+
+
+def test_leitura_muito_velha_e_tratada_como_sem_leitura():
+    x = c.construir(1, 5, 5000, 30, 40, 2000, CFG)
+    assert x.sensor == "s_nd" and x.valores == {}
+
+
+def test_leitura_velha_mantem_numeros_mas_marca_s_velha():
+    x = c.construir(1, 5, 600, 30, 40, 2000, CFG)
+    assert x.sensor == "s_velha" and "<temp>" in x.valores
+
+
+def test_sensor_com_falha_parcial_so_zera_a_variavel():
+    x = c.construir(1, 5, 10, None, 40, float("nan"), CFG)
+    assert x.tokens[3:] == ("t_nd", "u_confortavel", "l_nd")
+    assert x.valores == {"<umid>": "40,0"}
+
+
+@pytest.mark.parametrize("dia", [-1, 7, 1.0, "seg", None, True])
+def test_dia_invalido(dia):
+    with pytest.raises(ValueError):
+        c.construir(dia, 10, 0, 25, 40, 2000, CFG)
+
+
+@pytest.mark.parametrize("hora", [-1, 24, 1.5, "10", None, False])
+def test_hora_invalida(hora):
+    with pytest.raises(ValueError):
+        c.construir(0, hora, 0, 25, 40, 2000, CFG)
+
+
+def test_contexto_de_leitura_converte_utc_para_utc_menos_3():
+    # 2026-11-25 13:00 UTC = 10:00 em Fortaleza, uma quarta-feira.
+    from datetime import datetime, timezone
+    ts = int(datetime(2026, 11, 25, 13, 0, tzinfo=timezone.utc).timestamp())
+    x = c.contexto_de_leitura(ts, 25, 40, 2000, CFG)
+    assert x.tokens[:2] == ("d_qua", "h10")
+
+
+def test_contexto_de_leitura_na_virada_do_dia():
+    from datetime import datetime, timezone
+    ts = int(datetime(2026, 11, 26, 2, 30, tzinfo=timezone.utc).timestamp())   # 23:30 de quarta, em Fortaleza
+    assert c.contexto_de_leitura(ts, 25, 40, 2000, CFG).tokens[:2] == ("d_qua", "h23")
+
+
+def _estado(leitura, dia="qua", hora="10:07"):
+    return {"leitura": leitura, "contexto": {"dia_semana": dia, "hora_local": hora}}
