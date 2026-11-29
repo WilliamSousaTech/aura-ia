@@ -1,0 +1,13 @@
+# O que NÃO sobe para a Vercel (o modelo/ SOBE: o servidor precisa dele)
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+data/
+tests/
+firmware/
+treino/
+__pycache__/
+.pytest_cache/
+*.zip
