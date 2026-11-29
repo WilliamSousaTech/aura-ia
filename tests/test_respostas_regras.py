@@ -636,3 +636,9 @@ def test_calor_sempre_sugere_agua():
     for temp in (26.0, 30.9, 31.0, 40.0):
         assert "beber água" in txt("calor", temp=temp)
     assert "beber água" not in txt("calor", temp=25.9)
+
+
+def test_acoes_sem_repeticao_mesmo_se_regras_repetir(monkeypatch):
+    monkeypatch.setattr(regras, "acoes_recomendadas",
+                        lambda *a: ["beber água", "ligar o ventilador e beber água", "beber água"])
+    assert rr._acoes("muito_quente", "seca", "media") == ["beber água", "ligar o ventilador"]
