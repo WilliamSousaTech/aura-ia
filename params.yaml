@@ -1,0 +1,20 @@
+# Parâmetros do pipeline (lidos por coleta/preparar.py e ia/experimentos.py; o DVC detecta mudanças aqui).
+preparar:
+  semente: 42          # mesma semente = mesmo corpus
+  n_treino: 6000       # exemplos de treino tirados das leituras reais (+ n_cobertura simulados)
+  n_validacao: 600
+  n_teste: 600
+  n_cobertura: 3000    # horários sorteados da semana (só no treino)
+
+treino:
+  passos: 2000         # passos do otimizador (AdamW) por experimento
+  lote: 64
+  semente: 42
+  n_embd: 64           # largura dos vetores
+  n_layer: 3           # blocos Transformer
+  n_head: 4            # cabeças de atenção
+  dropout: 0.1
+  experimentos:        # hipótese: a taxa de aprendizado decide estabilidade × velocidade
+    - {nome: lr_1e-2, lr: 0.01}
+    - {nome: lr_3e-3, lr: 0.003}
+    - {nome: lr_1e-3, lr: 0.001}

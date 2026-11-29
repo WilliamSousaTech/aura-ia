@@ -8,3 +8,9 @@ firmware/
 .env
 data/raw/*.csv
 README.md
+mlflow.db
+mlruns/
+mlops/
+data/processed/
+data/curated/
+.dvc/cache

@@ -7,3 +7,12 @@ __pycache__/
 data/raw/*.csv
 firmware/coletor_wifi/segredos.h
 venv/
+
+# MLOps (dados e experimentos ficam fora do Git: DVC e MLflow cuidam deles)
+mlflow.db
+mlruns/
+mlartifacts/
+mlops/
+/data/processed
+/data/curated
+data/raw/*.jsonl

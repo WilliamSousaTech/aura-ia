@@ -11,3 +11,12 @@ treino/
 __pycache__/
 .pytest_cache/
 *.zip
+mlflow.db
+mlruns/
+mlops/
+mlartifacts/
+.dvc/
+docs/
+reports/
+.venv*/
+node_modules/

@@ -1,0 +1,52 @@
+# Pipeline reproduzível:  dvc repro   (só refaz a etapa cujo código, parâmetro ou dado mudou)
+# Antes, uma vez:  dvc init  e  dvc add data/raw   (versiona os CSVs brutos sem colocá-los no Git)
+stages:
+  preparar:
+    cmd: python -m coleta.preparar
+    deps:
+      - data/raw
+      - coleta/preparar.py
+      - coleta/rotina.py
+      - ia/gerador_corpus.py
+      - ia/contexto.py
+      - ia/gramatica.yaml
+      - rotina.yaml
+      - config.yaml
+    params:
+      - preparar
+    outs:
+      - data/processed
+      - data/curated
+
+  experimentos:
+    cmd: python -m ia.experimentos
+    deps:
+      - data/curated
+      - ia/experimentos.py
+      - ia/treinar.py
+      - ia/modelo.py
+      - ia/sequencia.py
+      - ia/vocab.py
+      - ia/gerar.py
+      - ia/relatorios.py
+    params:
+      - treino
+    outs:
+      - modelo/pesos.npz:
+          cache: false
+      - modelo/vocab.json:
+          cache: false
+      - modelo/config.json:
+          cache: false
+      - modelo/relatorio.json:
+          cache: false
+      - reports/experimentos.md:
+          cache: false
+      - reports/erros.md:
+          cache: false
+    metrics:
+      - reports/metricas.json:
+          cache: false
+    plots:
+      - reports/curvas.png:
+          cache: false
