@@ -75,3 +75,83 @@ def atividades_do_modelo(rotina: ro.Rotina) -> Tuple[str, ...]:
 def _lista_de_textos(valor, onde: str) -> None:
     if not isinstance(valor, list) or not valor or not all(isinstance(x, str) and x.strip() for x in valor):
         raise ValueError(f"gramática: '{onde}' precisa ser uma lista não vazia de textos")
+
+
+def validar_gramatica(g, atividades: Sequence[str]) -> None:
+    """Confere o arquivo da gramática; ValueError em português diz exatamente o que falta."""
+    if not isinstance(g, dict) or not isinstance(g.get("usuario"), dict) or not isinstance(g.get("resposta"), dict):
+        raise ValueError("gramática: faltam as seções 'usuario' e 'resposta'")
+    u, r = g["usuario"], g["resposta"]
+    for intencao in c.INTENCOES:
+        if intencao != "relato":
+            _lista_de_textos(u.get(intencao), f"usuario.{intencao}")
+    _lista_de_textos(u.get("relato_padroes"), "usuario.relato_padroes")
+    for p in u["relato_padroes"]:
+        if "{x}" not in p:
+            raise ValueError(f"gramática: padrão de relato sem {{x}}: {p!r}")
+    if not isinstance(u.get("relato_atividades"), dict) or not u["relato_atividades"]:
+        raise ValueError("gramática: 'usuario.relato_atividades' precisa ser um dicionário")
+    for slug, formas in u["relato_atividades"].items():
+        if slug not in atividades:
+            raise ValueError(f"gramática: relato de atividade que não existe na rotina: {slug!r}")
+        _lista_de_textos(formas, f"usuario.relato_atividades.{slug}")
+    for chave in ("abertura_relato", "rotina_frase", "resumo", "conselho_frase", "tudo_certo", "sem_leitura",
+                  "leitura_velha", "desconhecida", "temp_numero", "umid_numero"):
+        _lista_de_textos(r.get(chave), f"resposta.{chave}")
+    for chave, esperado in (("abertura_relato", "{esta}"), ("rotina_frase", "{esta}"), ("resumo", "{partes}"),
+                            ("conselho_frase", "{acoes}")):
+        for frase in r[chave]:
+            if esperado not in frase:
+                raise ValueError(f"gramática: 'resposta.{chave}' tem frase sem {esperado}: {frase!r}")
+    for frase in r["temp_numero"]:
+        if c.MARCADOR_TEMP not in frase:
+            raise ValueError(f"gramática: 'temp_numero' sem {c.MARCADOR_TEMP}: {frase!r}")
+    for frase in r["umid_numero"]:
+        if c.MARCADOR_UMID not in frase:
+            raise ValueError(f"gramática: 'umid_numero' sem {c.MARCADOR_UMID}: {frase!r}")
+    for chave in ("saudacao_hora",):
+        for parte in ("manha", "tarde", "noite"):
+            _lista_de_textos((r.get(chave) or {}).get(parte), f"resposta.{chave}.{parte}")
+    mapas = (("partes_temp", c.regras.TEMP_NOMES), ("partes_umid", c.regras.UMID_NOMES),
+             ("partes_luz", c.regras.LUZ_NOMES))
+    for chave, nomes in mapas:
+        if not isinstance(r.get(chave), dict) or any(not isinstance(r[chave].get(n), str) for n in nomes):
+            raise ValueError(f"gramática: 'resposta.{chave}' precisa ter texto para {list(nomes)}")
+    for chave, nomes in (("temp_desc", c.regras.TEMP_NOMES), ("umid_desc", c.regras.UMID_NOMES),
+                         ("luz_desc", c.regras.LUZ_NOMES)):
+        for n in nomes:
+            _lista_de_textos((r.get(chave) or {}).get(n), f"resposta.{chave}.{n}")
+    for k in ("agua", "ventilar", "janela", "acender", "cortina"):
+        _lista_de_textos((r.get("acao") or {}).get(k), f"resposta.acao.{k}")
+    for k in ("temp", "umid", "luz"):
+        _lista_de_textos((r.get("sem_variavel") or {}).get(k), f"resposta.sem_variavel.{k}")
+    if not isinstance(r.get("esta"), dict) or not isinstance(r.get("grupo"), dict) or not isinstance(r.get("fecho"), dict):
+        raise ValueError("gramática: faltam 'resposta.esta', 'resposta.grupo' ou 'resposta.fecho'")
+    for slug in atividades:
+        if not isinstance(r["esta"].get(slug), str):
+            raise ValueError(f"gramática: falta 'resposta.esta.{slug}'")
+        grupo = r["grupo"].get(slug)
+        if grupo not in r["fecho"]:
+            raise ValueError(f"gramática: 'resposta.grupo.{slug}' aponta para um fecho que não existe: {grupo!r}")
+    for grupo, frases in r["fecho"].items():
+        _lista_de_textos(frases, f"resposta.fecho.{grupo}")
+
+
+def carregar_gramatica(atividades: Sequence[str], caminho=CAMINHO_GRAMATICA) -> dict:
+    with open(caminho, encoding="utf-8") as f:
+        g = yaml.safe_load(f)
+    validar_gramatica(g, atividades)
+    return g
+
+
+# ======================================================================================
+# Composição das frases (uma função por intenção)
+# ======================================================================================
+def _pick(rng: random.Random, lista: Sequence[str]) -> str:
+    return lista[rng.randrange(len(lista))]
+
+
+def _lista_pt(partes: Sequence[str]) -> str:
+    if len(partes) == 1:
+        return partes[0]
+    return ", ".join(partes[:-1]) + " e " + partes[-1]
