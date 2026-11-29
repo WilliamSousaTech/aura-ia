@@ -128,3 +128,85 @@ def test_leitura_velha_avisa_a_idade():
 def test_variavel_com_falha_diz_que_nao_conseguiu_ler():
     ctx = c.construir(2, 10, 10, None, 45.0, 2000, CFG)
     assert "Não consegui ler a temperatura" in tx.juntar_resposta(_ex("temperatura", ctx).resposta)
+
+
+def test_conselho_de_ambiente_confortavel_diz_que_esta_tudo_certo():
+    ctx = c.construir(2, 10, 10, 24.0, 45.0, 2000, CFG)
+    texto = tx.juntar_resposta(_ex("ambiente", ctx).resposta)
+    assert any(f in texto for f in ("tudo certo", "ajustar nada"))
+
+
+def test_saudacao_segue_a_hora():
+    manha = tx.juntar_resposta(_ex("saudacao", c.construir(2, 9, 0, 25, 40, 2000, CFG)).resposta)
+    noite = tx.juntar_resposta(_ex("saudacao", c.construir(2, 21, 0, 25, 40, 2000, CFG)).resposta)
+    assert "dia" in manha.split("!")[0] and "noite" in noite.split("!")[0]
+
+
+def test_relato_menciona_a_atividade_dita():
+    e = gc.gerar_exemplo(random.Random(3), G, CTX_OK, "faculdade", ["estudo"], "relato", 0, "relato", "estudo")
+    assert e.atividade == "estudo" and "estudando" in tx.juntar_resposta(e.resposta)
+    assert any(p in e.usuario for p in ("estudando",))
+
+
+def test_intencao_invalida():
+    with pytest.raises(ValueError):
+        gc.compor_resposta(random.Random(1), G, "xyz", CTX_OK, "estudo")
+
+
+def test_gramatica_so_com_frases_longas_demais_e_recusada():
+    g = copy.deepcopy(G)
+    g["resposta"]["desconhecida"] = [" ".join(["palavra"] * 80)]
+    with pytest.raises(ValueError, match="encurte"):
+        gc.gerar_exemplo(random.Random(1), g, CTX_OK, "estudo", ["estudo"], "real", 0, "desconhecida")
+
+
+# ------------------------------------------------------------------ corpus
+def test_corpus_tem_as_tres_partes_e_tamanhos(corpus):
+    assert set(corpus) == {"treino", "validacao", "teste"}
+    assert len(corpus["treino"]) == 1500 + 700 and len(corpus["validacao"]) == 300 and len(corpus["teste"]) == 300
+
+
+def test_divisao_e_cronologica(corpus):
+    ts = {p: [e.ts for e in corpus[p] if e.origem == "real"] for p in gc.PARTES}
+    assert max(ts["treino"]) < min(ts["validacao"]) <= max(ts["validacao"]) < min(ts["teste"])
+
+
+def test_cobertura_so_no_treino_e_cobre_semana_toda(corpus):
+    assert all(e.origem != "cobertura" for e in corpus["validacao"] + corpus["teste"])
+    assert sum(e.origem == "cobertura" for e in corpus["treino"]) == 700
+    assert all(e.ts is None for e in corpus["treino"] if e.origem == "cobertura")
+    vistos = {e.contexto[0] for e in corpus["treino"]}
+    assert vistos == set(c.DIA_TOKENS)
+    assert {e.contexto[1] for e in corpus["treino"]} == set(c.HORA_TOKENS)
+
+
+def test_corpus_e_deterministico_e_muda_com_a_semente():
+    a = gc.construir_corpus(leituras(), CFG, ROTINA, G, semente=1, n_treino=50, n_validacao=20, n_teste=20, n_cobertura=10)
+    b = gc.construir_corpus(leituras(), CFG, ROTINA, G, semente=1, n_treino=50, n_validacao=20, n_teste=20, n_cobertura=10)
+    d = gc.construir_corpus(leituras(), CFG, ROTINA, G, semente=2, n_treino=50, n_validacao=20, n_teste=20, n_cobertura=10)
+    assert a == b and a != d
+
+
+def test_toda_sequencia_cabe_no_modelo(corpus):
+    maior = 0
+    for exemplos in corpus.values():
+        for e in exemplos:
+            seq, _ = e.sequencia()
+            maior = max(maior, len(seq))
+    assert maior <= sq.BLOCK_SIZE
+
+
+def test_marcador_so_aparece_quando_ha_valor_no_contexto(corpus):
+    for exemplos in corpus.values():
+        for e in exemplos:
+            marcadores = set(m for m in e.resposta if m in c.MARCADORES)
+            if c.MARCADOR_TEMP in marcadores:
+                assert e.contexto[3] != "t_nd" and e.contexto[2] != "s_nd"
+            if c.MARCADOR_UMID in marcadores:
+                assert e.contexto[4] != "u_nd" and e.contexto[2] != "s_nd"
+
+
+def test_parte_dos_exemplos_simula_sensor_sem_leitura_e_velho(corpus):
+    sensores = [e.contexto[2] for e in corpus["teste"]]
+    assert 0.02 < sensores.count("s_nd") / len(sensores) < 0.16
+    assert 0.01 < sensores.count("s_velha") / len(sensores) < 0.12
