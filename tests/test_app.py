@@ -891,3 +891,56 @@ def test_json_que_estoura_a_recursao_da_422(monkeypatch):
     c, _ = montar()
     r = c.post("/perguntar", headers=AUTH, content=b"[]")
     assert r.status_code == 422 and corpo_json(r) == {"detalhe": A.M_JSON}
+
+
+# ======================================================================================
+# Atividade contada na conversa (o modelo devolve `atividade_relatada`; o servidor registra)
+# ======================================================================================
+def _responder_que_devolve(**extra):
+    base = {"resposta": "Entendi.", "origem_resposta": "modelo", "incerteza": "x", "intencao": "relato"}
+    return lambda texto, estado, cfg: {**base, **extra}
+
+
+def test_relato_registra_a_atividade_e_nao_expoe_a_chave_interna():
+    c, banco = montar(responder=_responder_que_devolve(atividade_relatada="estudo"))
+    banco.poe_leitura()
+    r = c.post("/perguntar", json={"texto": "oi estou estudando"}, headers=AUTH)
+    j = corpo_json(r)
+    assert r.status_code == 200 and j["atividade_registrada"] is True and "atividade_relatada" not in j
+    assert [v for v in banco.atividades.values()] == [{"atividade": "estudo"}]
+
+
+def test_relato_de_atividade_desconhecida_nao_grava_e_nao_da_erro():
+    c, banco = montar(responder=_responder_que_devolve(atividade_relatada="hackear"))
+    banco.poe_leitura()
+    j = corpo_json(c.post("/perguntar", json={"texto": "oi"}, headers=AUTH))
+    assert j["atividade_registrada"] is False and banco.atividades == {}
+
+
+def test_relato_com_firebase_recusando_a_escrita_devolve_a_resposta_mesmo_assim():
+    class SemEscrita(Banco):
+        def __call__(self, metodo, url, corpo=None, cabecalhos=None):
+            if metodo == "PUT":
+                raise ErroFirebase("fora do ar")
+            return super().__call__(metodo, url, corpo, cabecalhos)
+
+    banco = SemEscrita()
+    banco.poe_leitura()
+    c, _ = montar(banco, responder=_responder_que_devolve(atividade_relatada="estudo"))
+    r = c.post("/perguntar", json={"texto": "oi"}, headers=AUTH)
+    assert r.status_code == 200 and corpo_json(r)["resposta"] == "Entendi." and corpo_json(r)["atividade_registrada"] is False
+
+
+@pytest.mark.parametrize("extra", [{}, {"atividade_relatada": None}, {"atividade_relatada": ""}])
+def test_sem_relato_nada_e_gravado_e_nao_aparece_atividade_registrada(extra):
+    c, banco = montar(responder=_responder_que_devolve(**extra))
+    banco.poe_leitura()
+    j = corpo_json(c.post("/perguntar", json={"texto": "oi"}, headers=AUTH))
+    assert "atividade_registrada" not in j and "atividade_relatada" not in j and banco.atividades == {}
+
+
+def test_o_app_do_modulo_usa_o_responder_padrao_com_modelo_e_reserva():
+    from servidor.respostas_modelo import ResponderPadrao
+    assert isinstance(A.app, FastAPI)
+    # o responder padrão do módulo é criado sem ler arquivo nenhum
+    assert ResponderPadrao()._responder is None
