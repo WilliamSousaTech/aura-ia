@@ -155,3 +155,39 @@ def _lista_pt(partes: Sequence[str]) -> str:
     if len(partes) == 1:
         return partes[0]
     return ", ".join(partes[:-1]) + " e " + partes[-1]
+
+
+def _esta(g: dict, slug: str) -> str:
+    return g["resposta"]["esta"].get(slug) or slug.replace("_", " ")
+
+
+def _fecho(rng: random.Random, g: dict, slug: str) -> str:
+    grupo = g["resposta"]["grupo"].get(slug, "livre")
+    return _pick(rng, g["resposta"]["fecho"][grupo])
+
+
+def _frase_acoes(rng: random.Random, g: dict, ids: Sequence[str]) -> str:
+    """'Vale beber água e ventilar o ambiente.' ou 'Está tudo certo por aqui.'"""
+    r = g["resposta"]
+    if not ids:
+        return _pick(rng, r["tudo_certo"])
+    if len(ids) == 1:
+        textos = [_pick(rng, r["acao"][ids[0]])]
+    else:                                   # com duas ações usa a forma mais curta de cada uma
+        textos = [min(r["acao"][i], key=len) for i in ids]
+    return _pick(rng, r["conselho_frase"]).format(acoes=" e ".join(textos))
+
+
+def _ids_gerais(ctx: c.Contexto) -> List[str]:
+    ids: List[str] = []
+    if ctx.umid_cat == "seca" or ctx.temp_cat == "muito_quente":
+        ids.append("agua")
+    if ctx.temp_cat in QUENTES:
+        ids.append("ventilar")
+    if ctx.umid_cat == "umida":
+        ids.append("janela")
+    if ctx.luz_cat == "baixa":
+        ids.append("acender")
+    if ctx.luz_cat == "alta" and ctx.temp_cat in QUENTES:
+        ids.append("cortina")
+    return ids[:2]
