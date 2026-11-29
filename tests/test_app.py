@@ -148,3 +148,99 @@ def test_senha_com_dois_pontos_e_acentos():
     c, _ = montar(senha=senha)
     assert c.get("/estado", headers=basic(senha)).status_code == 200
     assert c.get("/estado", headers=basic("çenha")).status_code == 401
+
+
+@pytest.mark.parametrize("cabecalho", [
+    "Basic", "Basic ", "Basic !!!nao-e-base64!!!", "Bearer " + base64.b64encode(f"x:{SENHA}".encode()).decode(),
+    "Basic " + base64.b64encode(SENHA.encode()).decode(),                    # sem ':'
+    "Basic " + base64.b64encode(b"x:\xff\xfe\xfd").decode(),                 # UTF-8 inválido
+    "Token abc", "", "basic=abc", "Basic " + base64.b64encode(f"x:{SENHA}".encode()).decode()[:-3],
+    "Basic " + base64.b64encode(f"x:{SENHA}".encode()).decode()[:6] + "*!" + base64.b64encode(f"x:{SENHA}".encode()).decode()[6:],
+])
+def test_cabecalho_malformado_e_401(cabecalho):
+    c, _ = montar()
+    assert c.get("/estado", headers={"Authorization": cabecalho}).status_code == 401
+
+
+@pytest.mark.parametrize("esquema", ["Basic", "basic", "BASIC"])
+def test_esquema_basic_nao_diferencia_maiusculas(esquema):
+    c, _ = montar()
+    valor = base64.b64encode(f"x:{SENHA}".encode()).decode()
+    assert c.get("/estado", headers={"Authorization": f"{esquema} {valor}"}).status_code == 200
+
+
+@pytest.mark.parametrize("env", [{}, {A.VARIAVEL_SENHA: ""}, {A.VARIAVEL_SENHA: "   "}, {A.VARIAVEL_SENHA: "\r\n"}])
+def test_sem_senha_configurada_recusa_tudo_mesmo_com_cabecalho(env):
+    c, banco = montar(senha=None, env=env)
+    for metodo, rota in ROTAS_PROTEGIDAS:
+        r = c.request(metodo, rota, headers=basic("qualquer-coisa-123"))
+        assert r.status_code == 503 and corpo_json(r) == {"detalhe": A.M_SEM_SENHA}
+    assert banco.chamadas == []
+
+
+@pytest.mark.parametrize("tamanho,aceita", [(7, False), (8, True), (30, True)])
+def test_senha_curta_nao_e_aceita(tamanho, aceita):
+    senha = "a" * tamanho
+    c, _ = montar(senha=None, env={A.VARIAVEL_SENHA: senha})
+    r = c.get("/estado", headers=basic(senha))
+    assert (r.status_code == 200) is aceita
+    if not aceita:
+        assert r.status_code == 503 and corpo_json(r) == {"detalhe": A.M_SENHA_CURTA}
+
+
+def test_senha_vem_da_variavel_de_ambiente_sem_a_quebra_de_linha():
+    c, _ = montar(senha=None, env={A.VARIAVEL_SENHA: SENHA + "\r\n"})
+    assert c.get("/estado", headers=AUTH).status_code == 200
+
+
+def test_senha_e_lida_a_cada_pedido():
+    env = {}
+    c, _ = montar(senha=None, env=env)
+    assert c.get("/estado", headers=AUTH).status_code == 503
+    env[A.VARIAVEL_SENHA] = SENHA
+    assert c.get("/estado", headers=AUTH).status_code == 200
+
+
+def test_senha_nunca_aparece_na_resposta_de_erro():
+    c, _ = montar()
+    r = c.get("/estado", headers=basic("tentativa-secreta-777"))
+    assert "tentativa-secreta-777" not in r.text and SENHA not in r.text and "tentativa" not in str(r.headers)
+
+
+# ---- funções da senha, sem HTTP ------------------------------------------------------
+@pytest.mark.parametrize("bruta,esperada", [("abcdefgh", "abcdefgh"), ("abcdefgh\n", "abcdefgh"), ("abcdefgh\r\n", "abcdefgh"),
+                                            (" abcdefg ", " abcdefg "), ("é" * 8, "é" * 8)])
+def test_validar_senha_configurada_aceita(bruta, esperada):
+    assert A.validar_senha_configurada(bruta) == esperada
+
+
+@pytest.mark.parametrize("bruta,msg", [(None, A.M_SEM_SENHA), (5, A.M_SEM_SENHA), ("", A.M_SEM_SENHA), ("   ", A.M_SEM_SENHA),
+                                       ("\r\n", A.M_SEM_SENHA), ("1234567", A.M_SENHA_CURTA), ("1234567\n", A.M_SENHA_CURTA)])
+def test_validar_senha_configurada_recusa(bruta, msg):
+    with pytest.raises(A._Falha) as e:
+        A.validar_senha_configurada(bruta)
+    assert e.value.status == 503 and e.value.detalhe == msg
+
+
+@pytest.mark.parametrize("cabecalho,esperada", [
+    ("Basic " + base64.b64encode(b"u:senha").decode(), "senha"),
+    ("Basic " + base64.b64encode(b":senha").decode(), "senha"),
+    ("Basic " + base64.b64encode(b"u:").decode(), ""),
+    ("Basic " + base64.b64encode(b"u:a:b").decode(), "a:b"),
+    ("  Basic   " + base64.b64encode(b"u:senha").decode() + "  ", "senha"),
+    ("Basic " + base64.b64encode("u:çé".encode()).decode(), "çé"),
+])
+def test_senha_do_cabecalho(cabecalho, esperada):
+    assert A.senha_do_cabecalho(cabecalho) == esperada
+
+
+@pytest.mark.parametrize("ruim", [None, 5, "", "Basic", "Basic %%%", "Bearer abc", "Basic " + base64.b64encode(b"sem-dois-pontos").decode()])
+def test_senha_do_cabecalho_invalido(ruim):
+    assert A.senha_do_cabecalho(ruim) is None
+
+
+def test_senha_confere():
+    assert A.senha_confere("abc12345", "abc12345")
+    assert not A.senha_confere("abc12346", "abc12345") and not A.senha_confere("abc1234", "abc12345")
+    assert not A.senha_confere("", "abc12345") and not A.senha_confere(None, "abc12345")
+    assert not A.senha_confere("abc12345" + "x" * 1000, "abc12345")
