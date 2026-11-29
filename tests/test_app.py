@@ -682,3 +682,122 @@ def test_erro_do_responder_da_500_generico():
 # ======================================================================================
 def avisar(c, atividade, headers=AUTH):
     return c.post("/atividade", headers=headers, content=json.dumps({"atividade": atividade}).encode())
+
+
+def test_atividade_grava_no_firebase_e_aparece_no_estado():
+    c, banco = montar()
+    r = avisar(c, "academia")
+    assert r.status_code == 200 and corpo_json(r) == {"ok": True}
+    assert banco.atividades == {str(TS): {"atividade": "academia"}}
+    ctx = c.get("/estado", headers=AUTH).json()["contexto"]
+    assert (ctx["atividade"], ctx["origem"]) == ("academia", "aviso")
+
+
+@pytest.mark.parametrize("atividade", es.ATIVIDADES_PADRAO)
+def test_todo_botao_padrao_e_aceito(atividade):
+    c, banco = montar()
+    assert avisar(c, atividade).status_code == 200 and banco.atividades[str(TS)] == {"atividade": atividade}
+
+
+def test_atividade_so_da_rotina_tambem_e_aceita():
+    rotina = carregar_rotina({"blocos": [bloco("seg", "08:00", "09:00", "se_arrumar")]})
+    c, banco = montar(rotina=rotina)
+    assert avisar(c, "se_arrumar").status_code == 200 and banco.atividades[str(TS)] == {"atividade": "se_arrumar"}
+    c2, banco2 = montar()                                       # na rotina padrão do teste ela não existe
+    assert avisar(c2, "se_arrumar").status_code == 422 and banco2.atividades == {}
+
+
+@pytest.mark.parametrize("nome", ["hackear", "ACADEMIA", "Academia", " academia", "academia ", "academia\n", "../x", "a/b", "livre", "",
+                                  "academia" * 10, "açademia"])
+def test_atividade_desconhecida_da_422_e_nada_e_gravado(nome):
+    c, banco = montar()
+    r = avisar(c, nome)
+    assert r.status_code == 422 and corpo_json(r) == {"detalhe": A.M_ATIVIDADE}
+    assert banco.atividades == {} and banco.chamadas == []
+
+
+@pytest.mark.parametrize("corpo,msg", [
+    (b"", A.M_JSON), (b"x", A.M_JSON), (b"[]", A.M_SEM_ATIVIDADE), (b"{}", A.M_SEM_ATIVIDADE),
+    (b'{"atividade": 5}', A.M_SEM_ATIVIDADE), (b'{"atividade": null}', A.M_SEM_ATIVIDADE), (b'{"atividade": ["estudo"]}', A.M_SEM_ATIVIDADE),
+    (b'{"texto": "estudo"}', A.M_SEM_ATIVIDADE),
+])
+def test_corpo_invalido_da_422(corpo, msg):
+    c, banco = montar()
+    r = c.post("/atividade", headers=AUTH, content=corpo)
+    assert r.status_code == 422 and corpo_json(r) == {"detalhe": msg} and banco.atividades == {}
+
+
+def test_atividade_com_corpo_grande_da_413():
+    c, banco = montar()
+    assert c.post("/atividade", headers=AUTH, content=b" " * (A.MAX_CORPO + 1)).status_code == 413
+    assert banco.chamadas == []
+
+
+@pytest.mark.parametrize("falha", [ErroFirebase("fora"), "http500"])
+def test_atividade_com_firebase_fora_do_ar_da_503(falha):
+    c, banco = montar()
+    banco.falha = falha
+    r = avisar(c, "estudo")
+    assert r.status_code == 503 and corpo_json(r) == {"detalhe": A.M_FIREBASE}
+
+
+def test_relogio_do_servidor_errado_da_503_e_nao_grava():
+    c, banco = montar(firebase=ClienteFirebase(API_KEY, EMAIL, SENHA_FB, "x.firebaseio.com", http=Banco(),
+                                               relogio=lambda: float(bf.TS_MINIMO - 1)))
+    r = avisar(c, "estudo")
+    assert r.status_code == 503 and corpo_json(r) == {"detalhe": A.M_FIREBASE}
+
+
+def test_avisar_duas_vezes_em_segundos_diferentes_mantem_os_dois():
+    banco = Banco()
+    relogio = {"t": float(TS)}
+    fb = ClienteFirebase(API_KEY, EMAIL, SENHA_FB, "x.firebaseio.com", http=banco, relogio=lambda: relogio["t"])
+    c, _ = montar(banco, firebase=fb)
+    avisar(c, "estudo")
+    relogio["t"] += 1
+    avisar(c, "academia")
+    assert banco.atividades == {str(TS): {"atividade": "estudo"}, str(TS + 1): {"atividade": "academia"}}
+
+
+# ======================================================================================
+# Segredos e logs
+# ======================================================================================
+def test_nenhum_segredo_aparece_em_nenhuma_resposta_nem_no_log(caplog):
+    caplog.set_level(logging.DEBUG)
+    c, banco = montar()
+    banco.poe_leitura()
+    respostas = [
+        c.get("/estado", headers=AUTH), c.get("/", headers=AUTH), perguntar(c, "Está calor?"), avisar(c, "estudo"),
+        c.get("/estado"), c.get("/estado", headers=basic("errada-123456")), c.get("/nada", headers=AUTH),
+    ]
+    banco.falha = ErroFirebase("falhou")
+    respostas += [c.get("/estado", headers=AUTH), perguntar(c, "oi"), avisar(c, "estudo")]
+    banco.falha = RuntimeError(f"bug {TOKEN}")
+    respostas.append(c.get("/estado", headers=AUTH))
+    for r in respostas:
+        blob = r.text + str(dict(r.headers))
+        assert not any(s in blob for s in (SENHA, API_KEY, SENHA_FB, TOKEN)), r.url
+    assert not any(s in caplog.text for s in (SENHA, API_KEY, SENHA_FB)), "segredo no log"
+
+
+def test_pergunta_nao_e_registrada_no_log(caplog):
+    caplog.set_level(logging.DEBUG)
+    c, banco = montar()
+    banco.falha = ErroFirebase("fora")
+    perguntar(c, "minha-pergunta-particular")
+    assert "minha-pergunta-particular" not in caplog.text
+
+
+# ======================================================================================
+# Uso local
+# ======================================================================================
+def test_main_sobe_o_uvicorn_so_em_localhost(monkeypatch):
+    import uvicorn
+    chamadas = []
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: chamadas.append((a, kw)))
+    monkeypatch.delenv("PORT", raising=False)
+    A.main()
+    monkeypatch.setenv("PORT", "9100")
+    A.main()
+    assert chamadas == [(("servidor.app:app",), {"host": "127.0.0.1", "port": 8000}),
+                        (("servidor.app:app",), {"host": "127.0.0.1", "port": 9100})]
