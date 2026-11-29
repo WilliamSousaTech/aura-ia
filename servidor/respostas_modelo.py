@@ -1,0 +1,120 @@
+"""Respostas geradas pelo Transformer treinado (NumPy), com as regras como reserva. Sem framework web.
+
+Fluxo de uma pergunta (é isto que você explica):
+  1. Monta o CONTEXTO em tokens (dia, hora, sensor, faixas) a partir do estado (ia/contexto.py).
+  2. O modelo lê o contexto + a sua frase e GERA: a intenção, a atividade provável (com probabilidade) e a resposta,
+     palavra por palavra (ia/gerar.py).
+  3. O servidor troca os marcadores <temp>/<umid> pelo valor medido e mostra a incerteza.
+
+Quando NÃO usamos o modelo (e respondemos pelas regras, com origem "provisorio"): sem pasta de modelo, modelo com
+erro, pergunta vazia, confiança baixa na intenção, ou geração que não terminou ou ficou sem texto.
+Se a pessoa contou o que está fazendo e o modelo tem confiança, a resposta traz `atividade_relatada` e o servidor
+registra a atividade no Firebase (servidor/app.py).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+from pathlib import Path
+from typing import Callable, Mapping, Optional
+
+from ia import contexto as c
+from ia import texto as tx
+from ia.gerar import Gerador
+from servidor import estado as es
+from servidor import respostas_regras as rr
+from servidor.modelo_numpy import ModeloNumpy
+
+logger = logging.getLogger("servidor.respostas_modelo")
+
+ORIGEM = "modelo"
+LIMIAR_INTENCAO = 0.35        # abaixo disso o modelo não sabe o que a pessoa quis dizer: usamos as regras
+LIMIAR_RELATO = 0.60          # confiança mínima da intenção "relato" para registrar a atividade
+LIMIAR_REGISTRO = 0.70        # confiança mínima da atividade para registrar
+LIMIAR_AVISO_INTENCAO = 0.70  # abaixo disso a resposta avisa que a confiança na intenção é baixa
+VARIAVEL_PASTA = "MODELO_DIR"
+PASTA_PADRAO = Path(__file__).resolve().parents[1] / "modelo"
+_COM_SENSOR = ("relato", "saudacao", "umidade", "temperatura", "luz", "ambiente", "conselho")
+_MOSTRA_ATIVIDADE = ("relato", "saudacao", "rotina")
+ResponderFn = Callable[[str, dict, dict], dict]
+
+
+def _texto_incerteza(ger, usou_sensor: bool) -> str:
+    partes = ["Protótipo em calibração: pode errar."]
+    if ger.prob_intencao < LIMIAR_AVISO_INTENCAO:
+        partes.append(f"Não tenho certeza de ter entendido a pergunta (confiança {round(100 * ger.prob_intencao)} %).")
+    if ger.intencao in _MOSTRA_ATIVIDADE:
+        partes.append(f"Atividade estimada: {rr.nome_atividade(ger.atividade)} "
+                      f"(confiança {round(100 * ger.prob_atividade)} %).")
+    if usou_sensor:
+        partes.append(f"DHT11: erro típico de ±{es.INCERTEZA_SENSOR['temp_c']:g} °C e "
+                      f"±{es.INCERTEZA_SENSOR['umid_pct']:g} % de umidade.")
+    return " ".join(partes)
+
+
+def criar_responder(modelo: ModeloNumpy, vocab, fallback: ResponderFn = rr.responder,
+                    semente: Optional[int] = None) -> ResponderFn:
+    """Função `responder(texto, estado, cfg)` com a mesma forma de resposta de rr.responder."""
+    gerador = Gerador(vocab, modelo.notas)
+
+    def responder(texto, estado: dict, cfg: dict) -> dict:
+        fala = tx.tokens_usuario(texto)
+        if not fala:
+            return fallback(texto, estado, cfg)
+        try:
+            ctx = c.contexto_de_estado(estado, cfg)
+            ger = gerador.gerar(ctx.tokens, fala, set(ctx.valores), semente=semente)
+            if ger.prob_intencao < LIMIAR_INTENCAO or not ger.terminou or not ger.resposta:
+                return fallback(texto, estado, cfg)
+            resposta = tx.substituir_marcadores(tx.juntar_resposta(ger.resposta), ctx.valores)
+        except (ValueError, KeyError):
+            return fallback(texto, estado, cfg)
+        except Exception:                      # nunca derrubar a conversa por causa do modelo
+            logger.exception("falha inesperada no modelo; usando as regras")
+            return fallback(texto, estado, cfg)
+        usou_sensor = ctx.sensor != "s_nd" and ger.intencao in _COM_SENSOR
+        saida = {"resposta": resposta, "origem_resposta": ORIGEM, "incerteza": _texto_incerteza(ger, usou_sensor),
+                 "intencao": ger.intencao, "atividade_estimada": ger.atividade,
+                 "confianca_atividade": round(ger.prob_atividade, 2), "confianca_intencao": round(ger.prob_intencao, 2)}
+        if (ger.intencao == "relato" and ger.prob_intencao >= LIMIAR_RELATO and ger.prob_atividade >= LIMIAR_REGISTRO
+                and ger.atividade != "livre"):
+            saida["atividade_relatada"] = ger.atividade
+        return saida
+
+    return responder
+
+
+class ResponderPadrao:
+    """Carrega o modelo na PRIMEIRA pergunta (nada é lido ao importar). Sem modelo utilizável, usa as regras."""
+
+    def __init__(self, pasta=None, env: Optional[Mapping[str, str]] = None, fallback: ResponderFn = rr.responder,
+                 semente: Optional[int] = None) -> None:
+        self._env = os.environ if env is None else env
+        self._pasta = pasta
+        self._fallback = fallback
+        self._semente = semente
+        self._responder: Optional[ResponderFn] = None
+        self._trava = threading.Lock()
+        self.motivo_sem_modelo: Optional[str] = None
+
+    def _pasta_do_modelo(self) -> Path:
+        return Path(self._pasta or self._env.get(VARIAVEL_PASTA) or PASTA_PADRAO)
+
+    def _obter(self) -> ResponderFn:
+        if self._responder is not None:
+            return self._responder
+        with self._trava:
+            if self._responder is None:
+                try:
+                    modelo, vocab, _config = ModeloNumpy.carregar(self._pasta_do_modelo())
+                    self._responder = criar_responder(modelo, vocab, self._fallback, self._semente)
+                except Exception as e:      # carregar é a fronteira: qualquer falha aqui vira 'usa as regras'
+                    self.motivo_sem_modelo = f"{type(e).__name__}"
+                    logger.warning("modelo indisponível (%s); usando respostas por regras", self.motivo_sem_modelo)
+                    self._responder = self._fallback
+        return self._responder
+
+    def __call__(self, texto, estado: dict, cfg: dict) -> dict:
+        return self._obter()(texto, estado, cfg)
