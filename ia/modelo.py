@@ -152,3 +152,34 @@ def perda_mascarada(logits: torch.Tensor, alvos: torch.Tensor, mascara: torch.Te
 
 def contar_parametros(modelo: nn.Module) -> int:
     return sum(p.numel() for p in modelo.parameters())
+
+
+def pesos_para_numpy(modelo: TransformerPequeno) -> Dict[str, np.ndarray]:
+    """Pesos em float32 no formato de `x @ W + b` (as matrizes do PyTorch vêm transpostas)."""
+    def a(t: torch.Tensor, transpor: bool = False) -> np.ndarray:
+        arr = t.detach().cpu().numpy().astype(np.float32)
+        return np.ascontiguousarray(arr.T if transpor else arr)
+
+    saida = {"wte": a(modelo.wte.weight), "wpe": a(modelo.wpe.weight)}
+    for i, b in enumerate(modelo.blocos):
+        p = f"b{i}."
+        saida.update({
+            p + "ln1.w": a(b.ln1.weight), p + "ln1.b": a(b.ln1.bias),
+            p + "qkv.w": a(b.atencao.qkv.weight, True), p + "qkv.b": a(b.atencao.qkv.bias),
+            p + "atn_proj.w": a(b.atencao.proj.weight, True), p + "atn_proj.b": a(b.atencao.proj.bias),
+            p + "ln2.w": a(b.ln2.weight), p + "ln2.b": a(b.ln2.bias),
+            p + "fc.w": a(b.mlp.fc.weight, True), p + "fc.b": a(b.mlp.fc.bias),
+            p + "mlp_proj.w": a(b.mlp.proj.weight, True), p + "mlp_proj.b": a(b.mlp.proj.bias),
+        })
+    saida.update({"lnf.w": a(modelo.ln_f.weight), "lnf.b": a(modelo.ln_f.bias), "head.w": a(modelo.lm_head.weight, True)})
+    return saida
+
+
+def exportar_npz(modelo: TransformerPequeno, caminho) -> None:
+    caminho = Path(caminho)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(caminho, **pesos_para_numpy(modelo))
+
+
+def config_como_dict(cfg: ConfigModelo) -> dict:
+    return asdict(cfg)
