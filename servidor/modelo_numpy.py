@@ -18,6 +18,7 @@ from typing import List, Tuple
 
 import numpy as np
 
+from ia.contexto import VERSAO_FORMATO
 from ia.pesos import nomes_dos_pesos
 from ia.vocab import Vocabulario
 
@@ -72,6 +73,8 @@ class ModeloNumpy:
         except (zipfile.BadZipFile, EOFError) as e:
             raise ValueError(f"pesos.npz estragado ({type(e).__name__})") from e
         modelo = cls(pesos, arq["vocab_size"], arq["block_size"], arq["n_layer"], arq["n_head"], arq["n_embd"])
+        if config.get("versao") != VERSAO_FORMATO:
+            raise ValueError(f"modelo do formato {config.get('versao')!r}, o código espera o {VERSAO_FORMATO}: treine de novo")
         return modelo, vocab, config
 
     def _checar(self, ids: List[int]) -> np.ndarray:

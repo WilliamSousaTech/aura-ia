@@ -138,7 +138,7 @@ def test_config_sem_arquitetura_completa_e_recusado(tmp_path, config):
         ModeloNumpy.carregar(tmp_path)
 
 
-def _pasta_com_vocab(tmp_path, diferenca_no_config):
+def _pasta_com_vocab(tmp_path, diferenca_no_config, versao=None):
     """Pasta de modelo falso; o config diz vocab_size = tamanho do vocab.json + `diferenca_no_config`."""
     from ia.vocab import construir_vocabulario
     vocab = construir_vocabulario(["estudo"], ["oi"], ["a", "."])
@@ -146,7 +146,9 @@ def _pasta_com_vocab(tmp_path, diferenca_no_config):
     arq["vocab_size"] = len(vocab) + diferenca_no_config
     np.savez(tmp_path / "pesos.npz", **pesos)
     vocab.salvar(tmp_path / "vocab.json")
-    (tmp_path / "config.json").write_text(json.dumps({"arquitetura": arq}), encoding="utf-8")
+    from ia.contexto import VERSAO_FORMATO
+    config = {"versao": VERSAO_FORMATO if versao is None else versao, "arquitetura": arq}
+    (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
     return len(vocab)
 
 
@@ -160,3 +162,10 @@ def test_pasta_coerente_carrega(tmp_path):
     n = _pasta_com_vocab(tmp_path, diferenca_no_config=0)
     modelo, vocab, config = ModeloNumpy.carregar(tmp_path)
     assert modelo.vocab_size == n == len(vocab) and config["arquitetura"]["n_embd"] == 8
+
+
+@pytest.mark.parametrize("versao", [1, "2", 99])
+def test_modelo_de_formato_antigo_e_recusado(tmp_path, versao):
+    _pasta_com_vocab(tmp_path, diferenca_no_config=0, versao=versao)
+    with pytest.raises(ValueError, match="treine de novo"):
+        ModeloNumpy.carregar(tmp_path)
