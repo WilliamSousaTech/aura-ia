@@ -59,3 +59,59 @@ def test_substituir_marcadores():
     valores = {"<temp>": "29,4", "<umid>": "40,2"}
     assert tx.substituir_marcadores("Está <temp> graus e <umid> por cento.", valores) == "Está 29,4 graus e 40,2 por cento."
     assert tx.substituir_marcadores("sem marcador", {}) == "sem marcador"
+
+
+def test_substituir_marcador_sem_valor_levanta():
+    with pytest.raises(KeyError):
+        tx.substituir_marcadores("Está <umid> por cento.", {"<temp>": "29,4"})
+    assert tx.marcadores_sem_valor("<temp> e <umid>", {"<temp>": "1"}) == ["<umid>"]
+
+
+def test_valor_nao_e_reinterpretado_como_marcador():
+    # um valor que "parece" marcador não pode causar nova troca nem erro
+    assert tx.substituir_marcadores("<temp>", {"<temp>": "<umid>"}) == "<umid>"
+
+
+# ---------------------------------------------------------------- vocabulário
+def _vocab():
+    return vb.construir_vocabulario(["faculdade", "estudo"], ["oi", "umidade"], ["está", "seco", "."])
+
+
+def test_vocabulario_tem_tokens_fixos_na_ordem_prevista():
+    v = _vocab()
+    assert v.itos[:len(vb.ESPECIAIS)] == list(vb.ESPECIAIS)
+    for t in c.TOKENS_CONTEXTO + c.INTENCAO_TOKENS + c.MARCADORES + ("a_livre", "a_faculdade", "a_estudo"):
+        assert t in v.stoi
+    assert v.itos.index("a_estudo") < v.itos.index("a_faculdade") < v.itos.index("a_livre")
+
+
+def test_palavras_ordenadas_e_sem_duplicar_fixos():
+    v = vb.construir_vocabulario([], ["zebra", "oi", "i_relato", "s_ok"], ["abc"])
+    palavras = v.itos[len(v.itos) - 3:]
+    assert palavras == ["abc", "oi", "zebra"]
+    assert v.itos.count("i_relato") == 1
+
+
+def test_codificar_desconhecido_vira_unk_e_ids_de_e_estrito():
+    v = _vocab()
+    assert v.codificar(["oi", "nuncavisto"]) == [v.id("oi"), v.unk]
+    with pytest.raises(KeyError):
+        v.ids_de(["nuncavisto"])
+    assert v.decodificar(v.codificar(["oi", "seco"])) == ["oi", "seco"]
+
+
+def test_vocabulario_deterministico():
+    assert _vocab().itos == _vocab().itos
+
+
+def test_salvar_e_carregar(tmp_path):
+    v = _vocab()
+    v.salvar(tmp_path / "x" / "vocab.json")
+    assert vb.Vocabulario.carregar(tmp_path / "x" / "vocab.json").itos == v.itos
+
+
+@pytest.mark.parametrize("conteudo", ['{"versao": 9, "tokens": []}', "[]", '{"versao": 1}', '{"versao": 1, "tokens": "a"}'])
+def test_carregar_formato_invalido(tmp_path, conteudo):
+    (tmp_path / "v.json").write_text(conteudo, encoding="utf-8")
+    with pytest.raises(ValueError):
+        vb.Vocabulario.carregar(tmp_path / "v.json")
