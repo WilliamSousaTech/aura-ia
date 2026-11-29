@@ -1,0 +1,18 @@
+# Treino do Transformer em CPU (PyTorch). Lê data/raw/leituras.csv e grava em modelo/.
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+COPY requirements-treino.txt .
+RUN pip install --no-cache-dir -r requirements-treino.txt
+
+COPY config.yaml rotina.yaml ./
+COPY coleta ./coleta
+COPY ia ./ia
+COPY servidor ./servidor
+
+# data/ e modelo/ entram como volumes (veja docker-compose.yml): os dados e o resultado ficam no seu computador.
+ENTRYPOINT ["python", "-m", "ia.treinar"]
+CMD ["--csv", "data/raw/leituras.csv", "--saida", "modelo"]

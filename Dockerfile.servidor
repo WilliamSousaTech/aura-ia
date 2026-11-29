@@ -1,0 +1,28 @@
+# Servidor de conversa: FastAPI + modelo em NumPy (sem PyTorch). Imagem pequena.
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    MODELO_DIR=/app/modelo
+
+WORKDIR /app
+COPY requirements-servidor.txt .
+RUN pip install --no-cache-dir -r requirements-servidor.txt
+
+COPY config.yaml rotina.yaml ./
+COPY coleta ./coleta
+COPY ia ./ia
+COPY servidor ./servidor
+COPY web ./web
+# O modelo treinado (pesos.npz, vocab.json, config.json) entra montado como volume (veja docker-compose.yml).
+# Sem ele o servidor responde por regras simples e mostra "origem: provisorio".
+
+RUN useradd --create-home --uid 10001 app
+USER app
+
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=4s --start-period=10s \
+  CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/saude', timeout=3)"
+
+# Senha e chaves do Firebase entram só como variáveis de ambiente em tempo de execução, nunca na imagem.
+CMD ["uvicorn", "servidor.app:app", "--host", "0.0.0.0", "--port", "8000"]
