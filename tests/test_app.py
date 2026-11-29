@@ -439,3 +439,88 @@ def _yaml(tmp_path, texto):
     p = tmp_path / "config.yaml"
     p.write_text(texto, encoding="utf-8")
     return p
+
+
+BOM = "temperatura_c: {limites: [26, 31]}\numidade_pct: {limites: [30, 60]}\nluz: {invertido: false, limites: [1200, 2800]}\n"
+
+
+def test_carregar_config_aceita_o_basico(tmp_path):
+    assert A.carregar_config(_yaml(tmp_path, BOM))["umidade_pct"]["limites"] == [30, 60]
+    assert A.carregar_config(_yaml(tmp_path, BOM.replace("invertido: false, ", "")))["luz"]["limites"] == [1200, 2800]
+    assert A.carregar_config(_yaml(tmp_path, BOM.replace("[26, 31]", "[26.5, 31.5]")))["temperatura_c"]["limites"] == [26.5, 31.5]
+
+
+@pytest.mark.parametrize("texto,trecho", [
+    ("- 1\n- 2\n", "dicionário"), ("", "dicionário"), ("temperatura_c: [", "YAML inválido"),
+    (BOM.replace("temperatura_c: {limites: [26, 31]}\n", ""), "temperatura_c.limites"),
+    (BOM.replace("[26, 31]", "[26]"), "temperatura_c.limites"),
+    (BOM.replace("[26, 31]", "[26, 31, 35]"), "temperatura_c.limites"),
+    (BOM.replace("[26, 31]", "[31, 26]"), "temperatura_c.limites"),
+    (BOM.replace("[26, 31]", "[26, 26]"), "temperatura_c.limites"),
+    (BOM.replace("[26, 31]", "['a', 'b']"), "temperatura_c.limites"),
+    (BOM.replace("[26, 31]", "[true, 31]"), "temperatura_c.limites"),
+    (BOM.replace("[26, 31]", "[.nan, 31]"), "temperatura_c.limites"),
+    (BOM.replace("[26, 31]", "[26, .inf]"), "temperatura_c.limites"),
+    (BOM.replace("[30, 60]", "30"), "umidade_pct.limites"),
+    (BOM.replace("umidade_pct: {limites: [30, 60]}", "umidade_pct: 5"), "umidade_pct.limites"),
+    (BOM.replace("[1200, 2800]", "[2800, 1200]"), "luz.limites"),
+    (BOM.replace("invertido: false", "invertido: sim"), "luz.invertido"),
+    (BOM.replace("invertido: false", "invertido: 1"), "luz.invertido"),
+])
+def test_carregar_config_recusa(tmp_path, texto, trecho):
+    with pytest.raises(ValueError, match=trecho):
+        A.carregar_config(_yaml(tmp_path, texto))
+
+
+def test_carregar_config_arquivo_inexistente(tmp_path):
+    with pytest.raises(OSError):
+        A.carregar_config(tmp_path / "nao-existe.yaml")
+
+
+@pytest.mark.parametrize("erro", [OSError("sumiu"), ValueError("config.yaml: ruim")])
+def test_config_com_problema_da_503_e_se_recupera(monkeypatch, erro):
+    estado = {"quebrado": True, "chamadas": 0}
+
+    def falso():
+        estado["chamadas"] += 1
+        if estado["quebrado"]:
+            raise erro
+        return CFG
+    monkeypatch.setattr(A, "carregar_config", falso)
+    c, _ = montar(cfg=None)
+    r = c.get("/estado", headers=AUTH)
+    assert r.status_code == 503 and corpo_json(r) == {"detalhe": A.M_CONFIG} and "sumiu" not in r.text and "ruim" not in r.text
+    estado["quebrado"] = False
+    assert c.get("/estado", headers=AUTH).status_code == 200
+    c.get("/estado", headers=AUTH)
+    assert estado["chamadas"] == 2                          # a falha não ficou guardada; o sucesso, sim
+
+
+def test_config_real_e_usada_quando_nao_injetada():
+    c, banco = montar(cfg=None)
+    banco.poe_leitura(temp=33.0)
+    assert c.get("/estado", headers=AUTH).status_code == 200
+
+
+def test_rotina_real_e_usada_quando_nao_injetada():
+    c, _ = montar(rotina=None)
+    r = c.get("/estado", headers=AUTH)
+    assert r.status_code == 200 and r.json()["linha_do_dia"] is not None
+
+
+def test_rotina_com_problema_da_503(monkeypatch, tmp_path):
+    ruim = tmp_path / "rotina.yaml"
+    ruim.write_text("blocos: [", encoding="utf-8")
+    monkeypatch.setattr(A, "CAMINHO_ROTINA", ruim)
+    c, _ = montar(rotina=None)
+    r = c.get("/estado", headers=AUTH)
+    assert r.status_code == 503 and corpo_json(r) == {"detalhe": A.M_CONFIG} and str(tmp_path) not in r.text
+    monkeypatch.setattr(A, "CAMINHO_ROTINA", tmp_path / "nao-existe.yaml")
+    assert c.get("/estado", headers=AUTH).status_code == 503
+
+
+# ======================================================================================
+# POST /perguntar
+# ======================================================================================
+def perguntar(c, texto, headers=AUTH, **kw):
+    return c.post("/perguntar", headers=headers, content=json.dumps({"texto": texto}).encode(), **kw)
