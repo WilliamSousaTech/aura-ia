@@ -1,0 +1,217 @@
+"""Memória da Aura: transforma a FICHA que o modelo extraiu em algo para guardar, e responde consultas.
+
+Isto é ENGENHARIA DE APLICAÇÃO, não pesos da rede:
+  - a rede neural decide a intenção e extrai a ficha (dia, período, hora e ponteiros <cN> para palavras da frase);
+  - este módulo copia as palavras apontadas, formata o texto e consulta o que já foi guardado (Firebase /memoria).
+Nada aqui depende de FastAPI nem do Firebase: recebe e devolve dicionários simples.
+
+Formato guardado em /memoria:
+  eventos/<id>:     {"oque": "igreja", "data": "2026-11-28", "periodo": "tarde", "hora": null, "criado_ts": ...}
+  professores/<id>: {"materia": "MLOps", "prof": "Gabriel", "criado_ts": ...}
+  aulas/<id>:       {"materia": "Cálculo", "dia": "seg", "periodo": "noite", "hora": 19, "criado_ts": ...}
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from datetime import date, timedelta
+from typing import Dict, Iterable, List, Optional, Sequence
+
+from coleta import rotina as ro
+from ia import contexto as c
+from ia import texto as tx
+
+DIAS = ro.DIAS                                       # ("seg", ..., "dom"), segunda = 0
+NOME_DIA = {"seg": "segunda", "ter": "terça", "qua": "quarta", "qui": "quinta", "sex": "sexta", "sab": "sábado",
+            "dom": "domingo"}
+NOME_PERIODO = {"manha": "de manhã", "tarde": "à tarde", "noite": "à noite"}
+TIPOS = ("eventos", "professores", "aulas")
+MAX_TEXTO = 60
+NAO_SEI = ("Ainda não sei isso. Você pode me ensinar, por exemplo: \"meu professor de MLOps é o Gabriel\" ou "
+           "\"tenho aula de cálculo toda segunda às 19h\".")
+_RE_CAMPO = re.compile(r"^[\wÀ-ÿ .'-]{1,60}$")
+
+
+def _norm(texto: str) -> str:
+    sem = "".join(ch for ch in unicodedata.normalize("NFKD", str(texto).lower()) if not unicodedata.combining(ch))
+    return " ".join(re.findall(r"[a-z0-9]+", sem))
+
+
+# ======================================================================================
+# Ficha -> estrutura
+# ======================================================================================
+def ler_ficha(ficha: Sequence[str], originais: Sequence[str]) -> dict:
+    """{dia, rep, periodo, hora, oque, materia, prof} a partir dos tokens da ficha e das palavras originais."""
+    r: Dict[str, object] = {"dia": None, "rep": False, "periodo": None, "hora": None, "oque": None, "materia": None,
+                            "prof": None}
+    campo = None
+    pedacos: Dict[str, List[str]] = {}
+    for t in ficha:
+        if t.startswith("f_dia_"):
+            r["dia"], campo = t[6:], None
+        elif t == "f_rep":
+            r["rep"], campo = True, None
+        elif t.startswith("f_per_"):
+            r["periodo"], campo = t[6:], None
+        elif t.startswith("f_h_"):
+            r["hora"], campo = int(t[4:]), None
+        elif t in c.CAMPOS_FICHA:
+            campo = t[2:]
+            pedacos.setdefault(campo, [])
+        elif t in c.COPIAS and campo is not None:
+            i = c.COPIAS.index(t)
+            if i < len(originais):
+                pedacos[campo].append(originais[i])
+    for k, palavras in pedacos.items():
+        if palavras:
+            r[k] = " ".join(palavras)[:MAX_TEXTO]
+    return r
+
+
+def _data_do_dia(dia: Optional[str], hoje: date) -> date:
+    if dia in (None, "hoje"):
+        return hoje
+    if dia == "amanha":
+        return hoje + timedelta(days=1)
+    alvo = DIAS.index(dia)
+    return hoje + timedelta(days=(alvo - hoje.weekday()) % 7)
+
+
+def proposta(intencao: str, ficha: Sequence[str], texto: str, hoje: date, criado_ts: int) -> Optional[dict]:
+    """O que a Aura propõe guardar (a pessoa confirma antes). None se a ficha não tem o mínimo necessário."""
+    f = ler_ficha(ficha, tx.palavras_originais(texto))
+    if intencao == "plano" and f["oque"]:
+        return {"tipo": "eventos", "item": {"oque": f["oque"], "data": _data_do_dia(f["dia"], hoje).isoformat(),
+                                            "periodo": f["periodo"], "hora": f["hora"], "criado_ts": criado_ts}}
+    if intencao == "ensinar" and f["materia"] and f["prof"]:
+        return {"tipo": "professores", "item": {"materia": f["materia"], "prof": f["prof"], "criado_ts": criado_ts}}
+    if intencao == "ensinar" and f["materia"] and f["dia"] in DIAS:
+        return {"tipo": "aulas", "item": {"materia": f["materia"], "dia": f["dia"], "periodo": f["periodo"],
+                                          "hora": f["hora"], "criado_ts": criado_ts}}
+    return None
+
+
+def validar(p) -> dict:
+    """Confere uma proposta vinda do celular antes de gravar (o cliente pode mandar qualquer coisa)."""
+    if not isinstance(p, dict) or p.get("tipo") not in TIPOS or not isinstance(p.get("item"), dict):
+        raise ValueError("proposta inválida")
+    item, tipo = p["item"], p["tipo"]
+    texto_ok = lambda v: isinstance(v, str) and _RE_CAMPO.fullmatch(v.strip()) is not None      # noqa: E731
+    hora_ok = item.get("hora") is None or (isinstance(item.get("hora"), int) and 0 <= item["hora"] <= 23)
+    per_ok = item.get("periodo") in (None, *c.PERIODOS_FICHA)
+    if tipo == "eventos":
+        ok = texto_ok(item.get("oque")) and isinstance(item.get("data"), str) and hora_ok and per_ok
+        try:
+            date.fromisoformat(item.get("data", ""))
+        except ValueError:
+            ok = False
+        campos = ("oque", "data", "periodo", "hora")
+    elif tipo == "professores":
+        ok = texto_ok(item.get("materia")) and texto_ok(item.get("prof"))
+        campos = ("materia", "prof")
+    else:
+        ok = texto_ok(item.get("materia")) and item.get("dia") in DIAS and hora_ok and per_ok
+        campos = ("materia", "dia", "periodo", "hora")
+    if not ok:
+        raise ValueError("proposta inválida")
+    limpo = {k: (item.get(k).strip() if isinstance(item.get(k), str) else item.get(k)) for k in campos}
+    return {"tipo": tipo, "item": limpo}
+
+
+# ======================================================================================
+# Texto para mostrar
+# ======================================================================================
+def _quando(data_iso: Optional[str], dia: Optional[str], periodo, hora, hoje: date, rep: bool = False) -> str:
+    partes = []
+    if data_iso:
+        d = date.fromisoformat(data_iso)
+        partes.append("hoje" if d == hoje else "amanhã" if d == hoje + timedelta(days=1)
+                      else f"{NOME_DIA[DIAS[d.weekday()]]} ({d.day:02d}/{d.month:02d})")
+    elif dia:
+        partes.append(("toda " if dia not in ("sab", "dom") else "todo ") + NOME_DIA[dia] if rep else NOME_DIA[dia])
+    if hora is not None:
+        partes.append(f"às {hora}h")
+    elif periodo:
+        partes.append(NOME_PERIODO.get(periodo, periodo))
+    return " ".join(partes)
+
+
+def formatar(p: dict, hoje: date) -> str:
+    item = p["item"]
+    if p["tipo"] == "eventos":
+        return f"{item['oque']}, {_quando(item['data'], None, item.get('periodo'), item.get('hora'), hoje)}"
+    if p["tipo"] == "professores":
+        return f"o professor de {item['materia']} é {item['prof']}"
+    return f"aula de {item['materia']} {_quando(None, item['dia'], item.get('periodo'), item.get('hora'), hoje, True)}"
+
+
+# ======================================================================================
+# Consultas
+# ======================================================================================
+def _itens(memoria: Optional[dict], tipo: str) -> List[dict]:
+    bloco = (memoria or {}).get(tipo) or {}
+    itens = bloco.values() if isinstance(bloco, dict) else bloco
+    return [x for x in itens if isinstance(x, dict)]
+
+
+def _mesma_materia(a: str, b: str) -> bool:
+    a, b = _norm(a), _norm(b)
+    return bool(a) and bool(b) and (a == b or a in b or b in a)
+
+
+def _do_dia(dia: str, data: date, memoria: dict, semana_rotina: dict, hoje: date) -> List[str]:
+    itens = [f"{b['atividade'].replace('_', ' ')} {b['inicio']}–{b['fim']}"
+             for b in (semana_rotina or {}).get(dia, []) if b.get("atividade") not in (None, "livre", "dormir")]
+    itens += [formatar({"tipo": "aulas", "item": a}, hoje).replace(" toda ", " ").replace(" todo ", " ")
+              for a in _itens(memoria, "aulas") if a.get("dia") == dia]
+    itens += [f"{e['oque']}{' ' + _quando(None, None, e.get('periodo'), e.get('hora'), hoje) if e.get('periodo') or e.get('hora') is not None else ''}"
+              for e in _itens(memoria, "eventos") if e.get("data") == data.isoformat()]
+    return itens
+
+
+def consulta(intencao: str, ficha: Sequence[str], texto: str, memoria: Optional[dict], semana_rotina: Optional[dict],
+             hoje: date) -> Optional[str]:
+    """Texto para o marcador <info>. None = a Aura ainda não sabe (o servidor diz isso e ensina como ensinar)."""
+    f = ler_ficha(ficha, tx.palavras_originais(texto))
+    memoria = memoria or {}
+    if intencao == "semana":
+        if f["dia"]:
+            data = _data_do_dia(f["dia"], hoje)
+            dia = DIAS[data.weekday()]
+            itens = _do_dia(dia, data, memoria, semana_rotina, hoje)
+            rotulo = "hoje" if data == hoje else "amanhã" if data == hoje + timedelta(days=1) else NOME_DIA[dia]
+            return f"{rotulo} você tem: " + "; ".join(itens) if itens else f"{rotulo} não tem nada marcado"
+        linhas = []
+        for k in range(7):
+            data = hoje + timedelta(days=k)
+            itens = _do_dia(DIAS[data.weekday()], data, memoria, semana_rotina, hoje)
+            if itens:
+                linhas.append(f"{NOME_DIA[DIAS[data.weekday()]]}: " + ", ".join(itens))
+        return "; ".join(linhas) if linhas else None
+    if intencao == "perguntar_fato":
+        profs, aulas = _itens(memoria, "professores"), _itens(memoria, "aulas")
+        if f["materia"]:
+            achou = [f"o professor de {p['materia']} é {p['prof']}" for p in profs if _mesma_materia(p["materia"], f["materia"])]
+            achou += [formatar({"tipo": "aulas", "item": a}, hoje) for a in aulas if _mesma_materia(a["materia"], f["materia"])]
+            return "; ".join(achou) if achou else None
+        if "materia" in _norm(texto) or "disciplina" in _norm(texto):
+            nomes = sorted({x["materia"] for x in profs + aulas})
+            return "suas matérias são " + ", ".join(nomes) if nomes else None
+        lista = [f"{p['materia']}: {p['prof']}" for p in profs]
+        return "seus professores são " + "; ".join(lista) if lista else None
+    return None
+
+
+def atividade_planejada(memoria: Optional[dict], hoje: date, periodo_atual: str, validas: Iterable[str],
+                        nome_de=lambda s: s) -> Optional[str]:
+    """Se a pessoa planejou para AGORA (hoje, neste período) algo que é uma atividade conhecida, devolve o slug."""
+    por_nome = {}
+    for slug in validas:
+        por_nome[_norm(slug.replace("_", " "))] = slug
+        por_nome[_norm(nome_de(slug))] = slug
+    for e in _itens(memoria, "eventos"):
+        if e.get("data") == hoje.isoformat() and e.get("periodo") == periodo_atual:
+            slug = por_nome.get(_norm(e.get("oque", "")))
+            if slug:
+                return slug
+    return None

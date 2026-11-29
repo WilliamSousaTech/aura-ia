@@ -20,10 +20,12 @@ import threading
 from pathlib import Path
 from typing import Callable, Mapping, Optional
 
+from coleta import rotina as ro
 from ia import contexto as c
 from ia import texto as tx
 from ia.gerar import Gerador
 from servidor import estado as es
+from servidor import memoria as mem
 from servidor import respostas_regras as rr
 from servidor.modelo_numpy import ModeloNumpy
 
@@ -67,6 +69,15 @@ def _texto_incerteza(ger, usou_sensor: bool) -> str:
     return " ".join(partes)
 
 
+def _hoje(estado: dict):
+    """Data local de hoje que o servidor pôs no estado (ou a de agora, nos testes antigos)."""
+    from datetime import date, datetime
+    try:
+        return date.fromisoformat(estado.get("hoje"))
+    except (TypeError, ValueError):
+        return datetime.now(ro.FUSO_LOCAL).date()
+
+
 def criar_responder(modelo: ModeloNumpy, vocab, fallback: ResponderFn = rr.responder,
                     semente: Optional[int] = None) -> ResponderFn:
     """Função `responder(texto, estado, cfg)` com a mesma forma de resposta de rr.responder."""
@@ -81,10 +92,29 @@ def criar_responder(modelo: ModeloNumpy, vocab, fallback: ResponderFn = rr.respo
             return fallback(texto, estado, cfg)      # quase tudo desconhecido: rede de segurança das regras
         try:
             ctx = c.contexto_de_estado(estado, cfg)
-            ger = gerador.gerar(ctx.tokens, fala, set(ctx.valores), semente=semente)
+            disponiveis = set(ctx.valores) | {c.MARCADOR_EVENTO, c.MARCADOR_FATO, c.MARCADOR_INFO}   # vêm da memória
+            ger = gerador.gerar(ctx.tokens, fala, disponiveis, semente=semente)
             if ger.prob_intencao < LIMIAR_INTENCAO or not ger.terminou or not ger.resposta:
                 return fallback(texto, estado, cfg)
-            resposta = tx.substituir_marcadores(tx.juntar_resposta(ger.resposta), ctx.valores)
+            valores, extra = dict(ctx.valores), {}
+            if ger.intencao in ("plano", "ensinar"):              # a pessoa contou algo: propor guardar
+                hoje = _hoje(estado)
+                prop = mem.proposta(ger.intencao, ger.ficha, texto, hoje, int(estado.get("agora_ts") or 0))
+                if prop is None:
+                    return fallback(texto, estado, cfg)
+                valores[c.MARCADOR_EVENTO if ger.intencao == "plano" else c.MARCADOR_FATO] = mem.formatar(prop, hoje)
+                extra["memoria_proposta"] = prop
+            elif ger.intencao in ("semana", "perguntar_fato"):   # a pessoa perguntou: consultar a memória
+                info = mem.consulta(ger.intencao, ger.ficha, texto, estado.get("memoria"),
+                                    estado.get("semana_rotina"), _hoje(estado))
+                if info is None:
+                    extra["resposta_fixa"] = mem.NAO_SEI
+                else:
+                    valores[c.MARCADOR_INFO] = info
+            if "resposta_fixa" in extra:
+                resposta = extra.pop("resposta_fixa")
+            else:
+                resposta = tx.substituir_marcadores(tx.juntar_resposta(ger.resposta), valores)
         except (ValueError, KeyError):
             return fallback(texto, estado, cfg)
         except Exception:                      # nunca derrubar a conversa por causa do modelo
@@ -94,6 +124,9 @@ def criar_responder(modelo: ModeloNumpy, vocab, fallback: ResponderFn = rr.respo
         saida = {"resposta": resposta, "origem_resposta": ORIGEM, "incerteza": _texto_incerteza(ger, usou_sensor),
                  "intencao": ger.intencao, "atividade_estimada": ger.atividade,
                  "confianca_atividade": round(ger.prob_atividade, 2), "confianca_intencao": round(ger.prob_intencao, 2)}
+        saida.update(extra)
+        if ger.ficha:
+            saida["ficha"] = list(ger.ficha)
         if (ger.intencao == "relato" and ger.prob_intencao >= LIMIAR_RELATO and ger.prob_atividade >= LIMIAR_REGISTRO
                 and ger.atividade != "livre" and not eh_pergunta(fala)):
             saida["atividade_relatada"] = ger.atividade
