@@ -1,0 +1,66 @@
+# Treino automático: baixa os dados do Firebase, treina a IA do zero e, se passar no portão de
+# qualidade, publica o modelo novo no site (Vercel). Roda todo dia às 03:17 de Fortaleza e também
+# quando você toca em "Run workflow" (aba Actions do GitHub, funciona pelo celular).
+name: Treinar e publicar
+
+on:
+  schedule:
+    - cron: "17 6 * * *"        # 06:17 UTC = 03:17 em Fortaleza (UTC-3)
+  workflow_dispatch:
+    inputs:
+      passos:
+        description: "Passos de treino"
+        default: "2000"
+
+concurrency:
+  group: treino
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  treinar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências do treino (PyTorch para CPU)
+        run: pip install -r requirements-treino.txt
+
+      - name: Baixar leituras e relatos do Firebase
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_EMAIL: ${{ secrets.FIREBASE_EMAIL }}
+          FIREBASE_SENHA: ${{ secrets.FIREBASE_SENHA }}
+        run: python -m coleta.baixar_firebase < /dev/null
+
+      - name: Treinar do zero
+        run: python -m ia.treinar --csv data/raw/leituras.csv --relatos data/raw/atividades.csv --saida modelo --passos "${{ github.event.inputs.passos || '2000' }}"
+
+      - name: Guardar o relatório do treino
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-${{ github.run_number }}
+          path: modelo/relatorio.json
+          if-no-files-found: ignore
+
+      - name: Portão de qualidade
+        run: python -m ia.portao modelo/relatorio.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Publicar no site (Vercel)
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
