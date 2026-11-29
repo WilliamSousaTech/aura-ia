@@ -27,6 +27,8 @@ class HttpFalso:
 
     def __call__(self, metodo, url, corpo=None, cabecalhos=None):
         self.chamadas.append((metodo, url, corpo))
+        if not self.respostas and "/conversas.json" in url:
+            return 200, "null"                # roteiros antigos não falam de conversas: banco sem nenhuma
         status, conteudo = self.respostas.pop(0)
         return status, conteudo if isinstance(conteudo, str) else json.dumps(conteudo)
 
@@ -494,3 +496,12 @@ def test_csv_e_gravado_em_ordem_de_tempo(tmp_path):
     bf.escrever_csv(str(caminho), [Leitura(TS0 + 120, 1.0, 1.0, 1), Leitura(TS0, 1.0, 1.0, 1), Leitura(TS0 + 60, 1.0, 1.0, 1)])
     tss = [int(linha.split(",")[0]) for linha in caminho.read_text(encoding="utf-8").splitlines()[1:]]
     assert tss == [TS0, TS0 + 60, TS0 + 120]
+
+
+
+def test_baixar_conversas_so_guarda_as_que_tem_fala_e_ficha():
+    http = HttpFalso((200, {"-b": {"fala": "oi", "ficha": ["f_rep"], "tipo": "eventos"}, "-a": {"fala": 3},
+                            "-c": "lixo"}))
+    assert bf.baixar_conversas("x.firebaseio.com", "T", http) == [{"fala": "oi", "ficha": ["f_rep"], "tipo": "eventos"}]
+    with pytest.raises(bf.ErroFirebase):
+        bf.baixar_conversas("x.firebaseio.com", "T", HttpFalso((403, {"error": "Permission denied"})))

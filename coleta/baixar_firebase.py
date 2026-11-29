@@ -45,6 +45,7 @@ LDR_MIN, LDR_MAX = 0, 4095         # ADC de 12 bits
 BURACO_S = 90                      # a coleta é de 1 por minuto: mais que isso entre duas leituras é buraco
 PAGINA = 5000                      # leituras por requisição (limita memória e tráfego)
 CAMINHO_ATIVIDADES = "data/raw/atividades.csv"
+CAMINHO_CONVERSAS = "data/raw/conversas.jsonl"      # frases CONFIRMADAS na conversa (memória da Aura)
 COLUNAS_ATIVIDADES = ("ts_utc", "atividade")
 _NOME_ATIVIDADE = re.compile(r"^[a-z0-9_]{1,40}$")
 COLUNAS = ("ts_utc", "data_hora_local", "temp_c", "umid_pct", "ldr")
@@ -355,6 +356,17 @@ def baixar_atividades(host: str, token: str, http: Http = _http_urllib) -> Tuple
     return parse_atividades(dados)
 
 
+def baixar_conversas(host: str, token: str, http: Http = _http_urllib) -> List[dict]:
+    """Frases que a pessoa CONFIRMOU na conversa (/conversas): viram exemplos de treino de verdade."""
+    url = f"https://{_normalizar_host(host)}/conversas.json?" + urllib.parse.urlencode({"auth": token}, quote_via=urllib.parse.quote)
+    status, texto = http("GET", url, None, None)
+    dados = _json_ou_nada(texto)
+    if status != 200:
+        raise ErroFirebase(f"leitura de /conversas falhou: HTTP {status} ({_motivo(dados)})")
+    itens = [v for _, v in sorted((dados or {}).items())] if isinstance(dados, dict) else []
+    return [v for v in itens if isinstance(v, dict) and isinstance(v.get("fala"), str) and isinstance(v.get("ficha"), list)]
+
+
 # ======================================================================================
 # Linha de comando
 # ======================================================================================
@@ -424,6 +436,16 @@ def principal(argv: Optional[List[str]] = None, http: Http = _http_urllib) -> in
     escrever_csv_atividades(args.saida_atividades, avisos)
     print(f"Relatos de atividade: {len(avisos)} no total ({len(avisos) - len(avisos_salvos)} novos"
           + (f", {descartados} descartados" if descartados else "") + f") em {args.saida_atividades}.")
+    try:
+        conversas = baixar_conversas(args.host, token, http)
+    except ErroFirebase as e:
+        print(f"AVISO: não consegui baixar as conversas confirmadas ({e}).", file=sys.stderr)
+        return 0
+    caminho = os.path.join(os.path.dirname(args.saida_atividades) or ".", os.path.basename(CAMINHO_CONVERSAS))
+    with open(caminho, "w", encoding="utf-8", newline="\n") as f:
+        for item in conversas:
+            f.write(json.dumps(item, ensure_ascii=False) + "\n")
+    print(f"Conversas confirmadas (memória): {len(conversas)} em {caminho}.")
     return 0
 
 
