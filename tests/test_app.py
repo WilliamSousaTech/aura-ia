@@ -244,3 +244,110 @@ def test_senha_confere():
     assert not A.senha_confere("abc12346", "abc12345") and not A.senha_confere("abc1234", "abc12345")
     assert not A.senha_confere("", "abc12345") and not A.senha_confere(None, "abc12345")
     assert not A.senha_confere("abc12345" + "x" * 1000, "abc12345")
+
+
+# ======================================================================================
+# Página, cabeçalhos e rotas desconhecidas
+# ======================================================================================
+def test_pagina_e_o_arquivo_com_cabecalhos_de_seguranca():
+    c, banco = montar()
+    r = c.get("/", headers=AUTH)
+    assert r.status_code == 200 and r.content == (A.PASTA_WEB / "index.html").read_bytes()
+    assert r.headers["content-type"] == "text/html; charset=utf-8"
+    assert r.headers["cache-control"] == "no-store" and r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    csp = r.headers["content-security-policy"]
+    assert "default-src 'none'" in csp and "connect-src 'self'" in csp and "frame-ancestors 'none'" in csp
+    assert "http" not in csp and "*" not in csp
+    assert banco.chamadas == []
+
+
+def test_pagina_ausente_e_503(tmp_path):
+    c, _ = montar(pasta_web=tmp_path)
+    r = c.get("/", headers=AUTH)
+    assert r.status_code == 503 and corpo_json(r) == {"detalhe": A.M_PAGINA} and str(tmp_path) not in r.text
+
+
+def test_pagina_usa_a_pasta_informada(tmp_path):
+    (tmp_path / "index.html").write_text("<p>olá</p>", encoding="utf-8")
+    c, _ = montar(pasta_web=tmp_path)
+    assert c.get("/", headers=AUTH).content == "<p>olá</p>".encode()
+
+
+@pytest.mark.parametrize("rota", ["/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect", "/nao-existe", "/estado/"])
+def test_rotas_desconhecidas_ou_desligadas_dao_404_em_portugues(rota):
+    c, _ = montar()
+    for cab in ({}, AUTH):
+        r = c.get(rota, headers=cab, follow_redirects=False)
+        assert r.status_code == 404 and corpo_json(r) == {"detalhe": A.M_NAO_ENCONTRADO}, rota
+
+
+@pytest.mark.parametrize("metodo,rota", [("POST", "/estado"), ("GET", "/perguntar"), ("GET", "/atividade"), ("DELETE", "/estado"),
+                                         ("POST", "/saude"), ("POST", "/")])
+def test_metodo_errado_da_405_em_portugues(metodo, rota):
+    c, banco = montar()
+    r = c.request(metodo, rota, headers=AUTH)
+    assert r.status_code == 405 and corpo_json(r) == {"detalhe": A.M_METODO} and "allow" in r.headers
+    assert banco.chamadas == []
+
+
+@pytest.mark.parametrize("metodo,rota", [("GET", "/saude"), ("GET", "/estado"), ("POST", "/perguntar"), ("GET", "/nao-existe"),
+                                         ("GET", "/")])
+def test_toda_resposta_tem_os_cabecalhos_basicos(metodo, rota):
+    c, _ = montar()
+    r = c.request(metodo, rota, headers=AUTH, content=b"{}")
+    assert r.headers["cache-control"] == "no-store" and r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "no-referrer"
+
+
+def test_o_app_do_modulo_nao_le_nada_ao_importar(monkeypatch):
+    monkeypatch.delenv(A.VARIAVEL_SENHA, raising=False)
+    assert isinstance(A.app, FastAPI)
+    c = TestClient(A.app, raise_server_exceptions=False)
+    assert c.get("/saude").json() == {"ok": True}
+    assert c.get("/estado", headers=AUTH).status_code == 503
+
+
+# ======================================================================================
+# GET /estado
+# ======================================================================================
+def test_estado_igual_ao_montar_estado():
+    c, banco = montar()
+    banco.poe_leitura(atras=20, temp=27.4, umid=52.0, ldr=2000)
+    banco.poe_aviso(600, "estudo")
+    r = c.get("/estado", headers=AUTH)
+    esperado = es.montar_estado(Leitura(TS - 20, 27.4, 52.0, 2000), ROTINA, [(TS - 600, "estudo")], AGORA, CFG)
+    assert r.status_code == 200 and corpo_json(r) == json.loads(json.dumps(esperado))
+    assert set(r.json()) == {"leitura", "contexto", "linha_do_dia", "atividades", "aviso"}
+    assert r.json()["contexto"]["atividade"] == "estudo" and r.json()["contexto"]["origem"] == "aviso"
+
+
+def test_estado_com_banco_vazio_tem_leitura_nula():
+    c, _ = montar()
+    r = c.get("/estado", headers=AUTH)
+    assert r.status_code == 200 and r.json()["leitura"] is None
+    assert r.json()["contexto"]["atividade"] == "faculdade" and r.json()["contexto"]["origem"] == "rotina"
+
+
+def test_estado_usa_o_relogio_injetado():
+    c, _ = montar(relogio=lambda: datetime(2026, 11, 24, 9, 5, tzinfo=ro.FUSO_LOCAL))
+    ctx = c.get("/estado", headers=AUTH).json()["contexto"]
+    assert ctx["hora_local"] == "09:05" and ctx["dia_semana"] == "ter"
+
+
+def test_estado_pede_so_os_avisos_da_validade_da_rotina():
+    c, banco = montar()
+    c.get("/estado", headers=AUTH)
+    leitura, avisos = banco.chamadas
+    assert leitura[1] == ["leituras"] and leitura[2]["limitToLast"] == "5"
+    assert avisos[1] == ["atividades"] and avisos[2]["startAt"] == f'"{TS - 4 * 3600}"'
+
+
+def test_aviso_vencido_nao_vale_mais():
+    sem_bloco_hoje = carregar_rotina({"aviso_validade_h": 4, "blocos": [bloco("dom", "08:00", "09:00", "descanso")]})
+    c, banco = montar(rotina=sem_bloco_hoje)       # nenhum bloco começa na janela, então só a validade decide
+    banco.poe_aviso(4 * 3600 + 60, "estudo")                 # 4 h 1 min atrás, validade de 4 h
+    assert c.get("/estado", headers=AUTH).json()["contexto"]["origem"] == "livre"
+    banco.poe_aviso(4 * 3600 - 60, "academia")               # 3 h 59 min atrás
+    ctx = c.get("/estado", headers=AUTH).json()["contexto"]
+    assert (ctx["atividade"], ctx["origem"]) == ("academia", "aviso")
