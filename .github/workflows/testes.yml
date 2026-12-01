@@ -1,0 +1,80 @@
+# Prova automática de que o projeto funciona, a cada push e pull request (não precisa de nenhum segredo):
+#   1. testes: a suíte inteira do pytest, COM PyTorch e MLflow (inclui a paridade PyTorch x NumPy).
+#   2. docker: constrói as três imagens, sobe o servidor em modo demonstração com modelo/pesos.npz
+#      e confere que /saude responde e que /perguntar responde pelo modelo treinado (origem "modelo").
+name: Testes e Docker
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências (versões fixas)
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements-treino.txt
+
+      - name: Rodar a suíte de testes
+        run: python -m pytest -q -rs
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar o docker-compose.yml
+        run: docker compose --profile demo --profile treino config --quiet
+
+      - name: Construir as imagens (servidor, treino, mlflow)
+        run: |
+          docker build -f Dockerfile.servidor -t aura-servidor .
+          docker build -f Dockerfile.treino -t aura-treino .
+          docker build -f Dockerfile.mlflow -t aura-mlflow .
+          docker image ls aura-*
+
+      - name: Subir o servidor em modo demonstração (modelo treinado, sem Firebase)
+        run: |
+          docker run -d --name aura-demo -p 8001:8000 -v "$PWD/modelo:/app/modelo:ro" \
+            aura-servidor uvicorn servidor.demo:app --host 0.0.0.0 --port 8000
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8001/saude && break
+            sleep 1
+          done
+
+      - name: Perguntar ao modelo pelo container
+        run: |
+          python3 - <<'EOF'
+          import base64, json, urllib.request
+          senha = base64.b64encode(b"demo:demonstracao").decode()
+          perguntas = ["qual a temperatura do quarto?", "o que eu tenho agora?", "quem ganhou a copa de 2002?"]
+          for texto in perguntas:
+              pedido = urllib.request.Request(
+                  "http://127.0.0.1:8001/perguntar", data=json.dumps({"texto": texto}).encode(),
+                  headers={"Content-Type": "application/json", "Authorization": f"Basic {senha}"})
+              r = json.load(urllib.request.urlopen(pedido, timeout=30))
+              print(json.dumps({"pergunta": texto, **r}, ensure_ascii=False, indent=2))
+              if texto != perguntas[-1]:
+                  assert r["origem_resposta"] == "modelo", f"não veio do modelo treinado: {r}"
+              else:
+                  assert r["origem_resposta"] != "modelo", "pergunta fora do nicho deveria cair nas regras"
+          print("OK: o container responde pelo Transformer de modelo/pesos.npz")
+          EOF
+
+      - name: Logs do container
+        if: always()
+        run: docker logs aura-demo || true

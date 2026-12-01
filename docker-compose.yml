@@ -1,8 +1,22 @@
-# Três serviços:
+# Quatro serviços:
 #   docker compose --profile treino up -d mlflow     -> painel dos experimentos em http://localhost:5000
 #   docker compose --profile treino run --rm treino  -> preparar dados + 3 experimentos (registrados no MLflow)
-#   docker compose up --build servidor               -> site + IA em http://localhost:8000
+#   docker compose up --build servidor               -> site + IA em http://localhost:8000 (precisa do .env)
+#   docker compose --profile demo up --build demo    -> site + IA SEM Firebase em http://localhost:8001
+#                                                       (senha: demonstracao). Para avaliar o modelo treinado.
 services:
+  demo:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: Dockerfile.servidor
+    command: ["uvicorn", "servidor.demo:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./modelo:/app/modelo:ro
+
+
   servidor:
     build:
       context: .

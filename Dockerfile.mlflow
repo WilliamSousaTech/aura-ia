@@ -1,6 +1,6 @@
 # Servidor do MLflow (painel dos experimentos) em http://localhost:5000
 FROM python:3.11-slim
-RUN pip install --no-cache-dir "mlflow>=3,<4"
+RUN pip install --no-cache-dir "mlflow==3.18.0"
 VOLUME /mlflow
 EXPOSE 5000
 CMD ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", \

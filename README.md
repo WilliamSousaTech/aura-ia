@@ -105,8 +105,9 @@ versão atual ficam em `reports/metricas.json` depois de `dvc repro`.
 | **DVC** (`dvc.yaml`, `params.yaml`) | Pipeline `preparar → experimentos`; versiona `data/raw`, PROCESSED e CURATED sem colocá-los no Git; `dvc repro` só refaz o que mudou; `dvc metrics show` e `dvc plots`. |
 | **MLflow** | Cada experimento vira uma run com parâmetros, curva, hash do dataset e artefatos (relatório, curvas, manifesto). |
 | **Testes** (`pytest`, 1.300+) | Dados (esquema, faixas, split sem vazamento, RAW imutável), shapes e gradientes do modelo, paridade PyTorch × NumPy, geração, ficha, memória, API, segurança. |
-| **Docker** | `Dockerfile.servidor` (inferência só com NumPy), `Dockerfile.treino` (pipeline), `Dockerfile.mlflow` (painel). |
-| **CI/CD** | GitHub Actions treina, passa no portão e publica na Vercel; `/saude` para monitoramento. |
+| **Docker** | `Dockerfile.servidor` (inferência só com NumPy), `Dockerfile.treino` (pipeline), `Dockerfile.mlflow` (painel); serviço `demo` sobe o servidor com o modelo treinado sem precisar do Firebase. |
+| **CI/CD** | `testes.yml`: a cada push roda o pytest (com PyTorch), constrói as três imagens e pergunta ao modelo dentro do container. `treinar.yml`: treina todo dia, passa no portão e publica na Vercel; `/saude` para monitoramento. |
+| **Dependências** | Versões exatas (`==`) nos três `requirements*.txt`, testadas juntas e compatíveis com Python 3.11 a 3.13. |
 
 ## 9. Como executar
 ```powershell
@@ -123,6 +124,14 @@ npx vercel --prod                                    # publica o site (inferênc
 ```
 Com Docker: `docker compose --profile treino up -d mlflow`, `docker compose --profile treino run --rm treino`,
 `docker compose up --build servidor` (site em http://localhost:8000, MLflow em http://localhost:5000).
+
+**Avaliar o modelo treinado sem as credenciais do Firebase** (modo demonstração: o mesmo servidor e o mesmo
+`modelo/pesos.npz`, com uma leitura de sensor de exemplo; nada é gravado):
+```powershell
+docker compose --profile demo up --build demo        # site em http://localhost:8001 (senha: demonstracao)
+python -m servidor.demo "oi aura" "qual a temperatura do quarto?"   # ou direto no terminal, sem Docker
+```
+Cada resposta mostra `origem_resposta`: `"modelo"` = Transformer treinado; `"provisorio"` = regras de reserva.
 
 ## 10. Limitações e uso responsável
 - É uma IA **de nicho**: não tem conhecimento geral; perguntas fora do assunto são recusadas (com sugestão de busca).
