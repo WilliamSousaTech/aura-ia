@@ -323,3 +323,19 @@ def test_semana_junta_rotina_e_aulas_ensinadas():
     mem = {"aulas": {"-a": {"materia": "Cálculo", "dia": "qua", "periodo": None, "hora": 19}}}
     r = responder_com(roteiro(fala, "semana", "estudo", ["olha", ":", "<info>", "."]))(fala, estado_mem(mem), CFG)
     assert "quarta: faculdade 19:00–22:30, aula de Cálculo quarta às 19h" in r["resposta"]
+
+
+def test_plano_sem_o_que_vira_consulta_da_rotina_do_servidor():
+    """Print de 01/12: "Fale a rotina de hoje" -> modelo disse plano com o que = "hoje". Agora: consulta do dia."""
+    from datetime import date
+    from types import SimpleNamespace
+    from servidor import memoria as mem
+    estado = {"memoria": {}, "semana_rotina": {"seg": [{"atividade": "academia", "inicio": "20:00", "fim": "22:00"}]}}
+    ger = SimpleNamespace(intencao="plano", prob_intencao=0.69, ficha=("f_dia_hoje", "f_oque", "<c4>"))
+    fala = ["fale", "a", "rotina", "de", "hoje"]
+    assert mem.proposta("plano", ger.ficha, "Fale a rotina de hoje", date(2026, 11, 30), 1) is None
+    r = rm._consulta_de_reserva(ger, fala, "Fale a rotina de hoje", estado, date(2026, 11, 30))
+    assert r["origem_resposta"] == "consulta" and r["intencao"] == "semana"
+    assert r["resposta"] == "Pelo que eu sei, hoje você tem: academia 20:00–22:00."
+    relato = SimpleNamespace(intencao="plano", prob_intencao=0.9, ficha=("f_oque", "<c0>"))
+    assert rm._consulta_de_reserva(relato, ["igreja"], "igreja", estado, date(2026, 11, 30)) is None

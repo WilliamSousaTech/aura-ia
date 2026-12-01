@@ -455,7 +455,8 @@ button { cursor: pointer; }
   function metaDaResposta(r) {
     const partes = [];
     if (r.origem_resposta === "modelo") partes.push("Gerado pelo modelo treinado do zero.");
-    else if (r.origem_resposta === "provisorio") partes.push("Resposta provisória por regras: o modelo ainda não foi treinado.");
+    else if (r.origem_resposta === "provisorio") partes.push("Resposta de reserva por regras: o modelo não teve confiança suficiente para responder.");
+    else if (r.origem_resposta === "consulta") partes.push("Consulta da rotina cadastrada, montada pelo servidor.");
     else if (r.origem_resposta === "demonstracao") partes.push("Demonstração, não é a IA.");
     if (typeof r.incerteza === "string" && r.incerteza.trim()) partes.push(r.incerteza.trim());
     return partes.join(" ");

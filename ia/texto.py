@@ -33,6 +33,29 @@ PALAVRAS_VAZIAS = frozenset({"o", "a", "os", "as", "um", "uma", "e", "de", "do",
 def palavras_de_assunto(fala):
     """As palavras da fala que carregam o assunto (sem as vazias e sem o '?')."""
     return [p for p in fala if p not in PALAVRAS_VAZIAS]
+
+
+# Palavras de TEMPO: dizem QUANDO, nunca O QUE. Um plano cujo "o que" só tem isso ("de", "hoje", "as 19") é lixo.
+PALAVRAS_DE_TEMPO = frozenset({"hoje", "amanha", "ontem", "agora", "depois", "mais", "tarde", "cedo", "manha", "noite",
+                               "madrugada", "dia", "dias", "semana", "hora", "horas", "h", "min", "minutos", "pelo",
+                               "pela", "ao", "aos", "segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo",
+                               "feira", "toda", "todo", "todas", "todos", "vez"})
+_RE_NUMERO_OU_HORA = re.compile(r"\d+h?|\d+h\d+")
+
+
+def nome_util(texto) -> bool:
+    """True se o texto copiado para a memória tem ao menos uma palavra de conteúdo (não vazia, não tempo, não número).
+
+    "igreja" e "prova de cálculo" passam; "de", "hoje", "as 19" e "hoje, hoje" não passam."""
+    if isinstance(texto, (list, tuple)):
+        texto = " ".join(str(t) for t in texto)
+    if not isinstance(texto, str):
+        return False
+    for t in tokens_usuario(texto, maximo=64):
+        if t != PERGUNTA and t not in PALAVRAS_VAZIAS and t not in PALAVRAS_DE_TEMPO \
+                and not _RE_NUMERO_OU_HORA.fullmatch(t):
+            return True
+    return False
 _RE_USUARIO = re.compile(r"[a-z0-9]+")
 # Jeito de digitar no celular -> forma completa (o vocabulário do treino só tem a forma completa).
 ABREVIACOES = {"vc": "voce", "vcs": "voces", "ce": "voce", "tb": "tambem", "tbm": "tambem", "pq": "porque",

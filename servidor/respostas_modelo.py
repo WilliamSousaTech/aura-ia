@@ -32,6 +32,9 @@ from servidor.modelo_numpy import ModeloNumpy
 logger = logging.getLogger("servidor.respostas_modelo")
 
 ORIGEM = "modelo"
+ORIGEM_CONSULTA = "consulta"  # o modelo achou que era plano, mas não havia o que guardar: o servidor consulta a rotina
+PALAVRAS_DE_CONSULTA = frozenset({"rotina", "agenda", "programacao", "horario", "horarios", "dia", "completa",
+                                  "toda", "tudo", "confirmar", "confirma", "fale", "fala", "mostra", "mostre", "lista"})
 LIMIAR_INTENCAO = 0.35        # abaixo disso o modelo não sabe o que a pessoa quis dizer: usamos as regras
 LIMIAR_RELATO = 0.60          # confiança mínima da intenção "relato" para registrar a atividade
 LIMIAR_REGISTRO = 0.70        # confiança mínima da atividade para registrar
@@ -78,6 +81,27 @@ def _hoje(estado: dict):
         return datetime.now(ro.FUSO_LOCAL).date()
 
 
+def _consulta_de_reserva(ger, fala, texto: str, estado: dict, hoje) -> Optional[dict]:
+    """O modelo disse "plano", mas a ficha não tem O QUE guardar ("Fale a rotina de hoje" -> o que = "hoje").
+
+    Se a frase é pergunta ou fala de rotina/agenda, quase sempre a pessoa queria CONSULTAR o dia: o servidor responde
+    pela rotina cadastrada + memória, e diz que foi ele (origem "consulta"), não o texto gerado pelo modelo."""
+    if not (eh_pergunta(fala) or PALAVRAS_DE_CONSULTA & set(fala)):
+        return None
+    tempo = [t for t in ger.ficha if t.startswith(("f_dia_", "f_h_", "f_per_"))]
+    if not any(t.startswith("f_dia_") for t in tempo):
+        tempo = ["f_dia_hoje"] + tempo
+    info = mem.consulta("semana", tempo, texto, estado.get("memoria"), estado.get("semana_rotina"), hoje,
+                        rr.nome_atividade)
+    if info is None:
+        return None
+    return {"resposta": f"Pelo que eu sei, {info}.", "origem_resposta": ORIGEM_CONSULTA,
+            "incerteza": "Montado pelo servidor a partir da rotina cadastrada: o modelo entendeu como plano, mas a frase "
+                         f"não tinha o que guardar (confiança do modelo {round(100 * ger.prob_intencao)} %).",
+            "intencao": "semana", "intencao_do_modelo": ger.intencao,
+            "confianca_intencao": round(ger.prob_intencao, 2)}
+
+
 def criar_responder(modelo: ModeloNumpy, vocab, fallback: ResponderFn = rr.responder,
                     semente: Optional[int] = None) -> ResponderFn:
     """Função `responder(texto, estado, cfg)` com a mesma forma de resposta de rr.responder."""
@@ -101,12 +125,13 @@ def criar_responder(modelo: ModeloNumpy, vocab, fallback: ResponderFn = rr.respo
                 hoje = _hoje(estado)
                 prop = mem.proposta(ger.intencao, ger.ficha, texto, hoje, int(estado.get("agora_ts") or 0))
                 if prop is None:
-                    return fallback(texto, estado, cfg)
+                    consulta = _consulta_de_reserva(ger, fala, texto, estado, hoje)
+                    return consulta if consulta is not None else fallback(texto, estado, cfg)
                 valores[c.MARCADOR_EVENTO if ger.intencao == "plano" else c.MARCADOR_FATO] = mem.formatar(prop, hoje)
                 extra["memoria_proposta"] = prop
             elif ger.intencao in ("semana", "perguntar_fato"):   # a pessoa perguntou: consultar a memória
                 info = mem.consulta(ger.intencao, ger.ficha, texto, estado.get("memoria"),
-                                    estado.get("semana_rotina"), _hoje(estado))
+                                    estado.get("semana_rotina"), _hoje(estado), rr.nome_atividade)
                 if info is None:
                     extra["resposta_fixa"] = mem.NAO_SEI
                 else:
