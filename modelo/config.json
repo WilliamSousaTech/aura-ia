@@ -1,7 +1,7 @@
 {
  "versao": 3,
  "arquitetura": {
-  "vocab_size": 929,
+  "vocab_size": 942,
   "block_size": 112,
   "n_layer": 3,
   "n_head": 4,
@@ -24,6 +24,6 @@
   "manha_livre",
   "livre"
  ],
- "treinado_em": "2026-11-28T17:53:42+00:00",
+ "treinado_em": "2026-12-01T15:29:36+00:00",
  "aviso": "Protótipo de estudante em calibração. O texto de treino vem de uma gramática escrita pelos autores e das leituras reais do ESP32; o modelo não foi validado por especialista."
 }

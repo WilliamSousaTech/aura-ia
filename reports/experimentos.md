@@ -6,19 +6,19 @@ Mesmos dados (CURATED), mesma semente e mesma arquitetura; só a taxa de aprendi
 
 | Experimento | lr | Passos | Melhor perda de validação | Perda final de treino | Tempo (s) | MLflow run |
 |---|---|---|---|---|---|---|
-| lr_1e-2 | 0.01 | 2000 | 0.1727 | 0.1816 | 818.2 | `cd0bb6b4` |
-| lr_3e-3 ✅ | 0.003 | 2000 | 0.1707 | 0.1836 | 804.0 | `b5b8c9d2` |
-| lr_1e-3 | 0.001 | 2000 | 0.1915 | 0.2150 | 831.7 | `790e591f` |
+| lr_1e-2 ✅ | 0.01 | 2000 | 0.1694 | 0.1792 | 819.9 | `12d8e587` |
+| lr_3e-3 | 0.003 | 2000 | 0.1722 | 0.1831 | 796.9 | `af9f4e1e` |
+| lr_1e-3 | 0.001 | 2000 | 0.1906 | 0.2135 | 799.4 | `f0816f2b` |
 
-## Resultado no teste reservado (lr_3e-3)
+## Resultado no teste reservado (lr_1e-2)
 
 | Métrica | Modelo | Baseline |
 |---|---|---|
-| Perda (cross-entropy) | 0.1825 | 6.8341 (chute uniforme) |
-| Intenção (geração) | 96.7% | 34.5% (palavras-chave) · 20.0% (mais frequente) |
-| Atividade | 99.0% | 33.3% (só a rotina) |
+| Perda (cross-entropy) | 0.1739 | 6.848 (chute uniforme) |
+| Intenção (geração) | 98.0% | 36.8% (palavras-chave) · 17.0% (mais frequente) |
+| Atividade | 99.8% | 36.0% (só a rotina) |
 | Terminou sozinho | 100.0% | — |
-| Respostas distintas | 86.7% | — |
-| Ficha da memória exata (nomes novos) | 88.0% | — |
+| Respostas distintas | 78.7% | — |
+| Ficha da memória exata (nomes novos) | 81.8% | — |
 | Perguntas reais dos prints | 100.0% | — |
 | Fora do assunto recusadas | 85.0% | — |

@@ -5,37 +5,37 @@ stages:
     deps:
     - path: coleta/preparar.py
       hash: md5
-      md5: 797b174be09f79336ed65b271224c159
-      size: 13142
+      md5: 9bbb6f3d0e2700c2c60fb88c31942e7b
+      size: 13395
     - path: coleta/rotina.py
       hash: md5
-      md5: fda5a9a2157e2162a066aa4e9a8e2bf8
-      size: 11469
+      md5: 4cc0842a065c0e9242b8c61ff5be8d44
+      size: 11747
     - path: config.yaml
       hash: md5
-      md5: 4fd5f12a3e08e2a91e8c6d6edaa1ddd7
-      size: 682
+      md5: caf2e231ae1089365cdf92febfc7aa5d
+      size: 692
     - path: data/raw
       hash: md5
-      md5: 84056f832ef4b8b0047de1fe7dc4c466.dir
-      size: 197872
+      md5: 09d4d9c36ce80dfedf9e7994774e7743.dir
+      size: 251828
       nfiles: 4
     - path: ia/contexto.py
       hash: md5
-      md5: a820af7a9335082e852b8a5dd536a15a
-      size: 11485
+      md5: 7bd95aec796af373fde08788f3feee54
+      size: 11713
     - path: ia/gerador_corpus.py
       hash: md5
-      md5: 1717dee9a123219086ea8def86078276
-      size: 42225
+      md5: 818c1d5d15efd2a6de92d806acae1a34
+      size: 44698
     - path: ia/gramatica.yaml
       hash: md5
-      md5: 2f2d7de1fd086e63954fb13b289b3cea
-      size: 30555
+      md5: 4e151887b8d72a38062b88a48d922e4b
+      size: 32225
     - path: rotina.yaml
       hash: md5
-      md5: 3f8f7e6b984aba76450b300ff4b9c589
-      size: 1474
+      md5: 8b1e3967ccdd7caa4aa6c6bad7e8c060
+      size: 1496
     params:
       params.yaml:
         preparar:
@@ -47,50 +47,50 @@ stages:
     outs:
     - path: data/curated
       hash: md5
-      md5: a8efb466f3188959a96e22e654bbf34e.dir
-      size: 4455179
+      md5: 155de3df83ba583246302b9ebec8f8a7.dir
+      size: 4452967
       nfiles: 4
     - path: data/processed
       hash: md5
-      md5: 62d9deca4e0bfca9d3e0fcdcf3cc091d.dir
-      size: 198683
+      md5: cd4cd4b83bfddcd5c8d1d7f9a8979e8b.dir
+      size: 252206
       nfiles: 4
   experimentos:
     cmd: python -m ia.experimentos
     deps:
     - path: data/curated
       hash: md5
-      md5: a8efb466f3188959a96e22e654bbf34e.dir
-      size: 4455179
+      md5: 155de3df83ba583246302b9ebec8f8a7.dir
+      size: 4452967
       nfiles: 4
     - path: ia/experimentos.py
       hash: md5
-      md5: 4b6069f6c70b115c43ac130845574810
-      size: 6484
+      md5: a72e65f4723628db4199afc4c91b1646
+      size: 6600
     - path: ia/gerar.py
       hash: md5
-      md5: 0f6e22ad67733c4be82f1b38d081e86b
-      size: 6401
+      md5: bd752d7f9d04fe4dfaebd212ead3ad05
+      size: 6529
     - path: ia/modelo.py
       hash: md5
-      md5: 5a9040cf03f7ec8e2363109c8c9edd7a
-      size: 8646
+      md5: e3e96b373cc9126376fde1f9cb029329
+      size: 8831
     - path: ia/relatorios.py
       hash: md5
-      md5: 7de3dac28e6eb5af03bcdb94b2f9c045
-      size: 7406
+      md5: c433b82aeefec8ca808c44196778460a
+      size: 7517
     - path: ia/sequencia.py
       hash: md5
-      md5: b48e873b1624f524617d4b66193a97a3
-      size: 2376
+      md5: f27399a9b7d5bd4bd05181cba92a799e
+      size: 2420
     - path: ia/treinar.py
       hash: md5
-      md5: 877f7074089b0ba7b68f57d0d6fe25ba
-      size: 26869
+      md5: 6f8737c170a6e4e22b25fa03fb6d73c9
+      size: 27705
     - path: ia/vocab.py
       hash: md5
-      md5: 26a89ac75f2feec8d03072e57e10b75a
-      size: 3515
+      md5: cb91c835f020011a22b8de76f01758fc
+      size: 3593
     params:
       params.yaml:
         treino:
@@ -111,33 +111,33 @@ stages:
     outs:
     - path: modelo/config.json
       hash: md5
-      md5: 4467bfabae9056bc7f3c9d9e363ce7de
+      md5: 699af12fe4aa8f1ddb30456667ca84fe
       size: 633
     - path: modelo/pesos.npz
       hash: md5
-      md5: b64f9ed3a591b97da96fda8510ed66ce
-      size: 1114902
+      md5: 63e84e5f9d46348ad379af156e25eb22
+      size: 1121558
     - path: modelo/relatorio.json
       hash: md5
-      md5: 967632c6509769a6af613abe2c4aa859
-      size: 20431
+      md5: 0073563154727a67d6eb676f8c53b0e7
+      size: 19809
     - path: modelo/vocab.json
       hash: md5
-      md5: f5201be3396d6438ae0aac04e65be75a
-      size: 10316
+      md5: 10c34ff7ec2a06609d34e5f832bc0922
+      size: 10441
     - path: reports/curvas.png
       hash: md5
-      md5: a6858c87535211bd9ba621277910486f
-      size: 96626
+      md5: 1400c7f28474af8c57486b306471dd61
+      size: 95030
     - path: reports/erros.md
       hash: md5
-      md5: 899ae19dbcdafcb2a7e7ebcad9aa1687
-      size: 2231
+      md5: 66ca2f9e2b7fafe0f47088492ca3e292
+      size: 1437
     - path: reports/experimentos.md
       hash: md5
-      md5: e18aaea4cb42da93e9526fe166f9652a
-      size: 1278
+      md5: c506700b4feed1513c383ae04d92ac26
+      size: 1277
     - path: reports/metricas.json
       hash: md5
-      md5: f6fbfdedbeb4b12e35fda37d07519855
+      md5: ae554cd7d9d87d1db0416b4bfdf2e0d3
       size: 429
