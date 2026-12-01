@@ -194,6 +194,10 @@ PERGUNTAS_REAIS = (
     ("Como vc se chama?", "ajuda"), ("Qual as aulas tenho durante a semana?", "semana"),
     ("Quais os professores tenho", "perguntar_fato"), ("Mais tarde irei para a igreja", "plano"),
     ("Mais tarde vou ir para a igreja", "plano"), ("Meu professor de MLOps é o Gabriel", "ensinar"),
+    # prints de 01/12/2026: pedidos da rotina do dia que o modelo antigo tomou por "plano" (frases NÃO estão no treino)
+    ("Como estar a rotina hoje", "semana"), ("Rotina completa de hoje", "semana"), ("Fale a rotina de hoje", "semana"),
+    ("Fale a rotina completa", "semana"), ("Pode me confirmar rotina de hoje para as 19?", "semana"),
+    ("Estou em casa", "relato"),
 )
 CONTEXTO_DOS_PRINTS = ("d_qui", "h18", "p_noite", "r_compromisso", "s_ok", "t_muito_quente", "u_seca", "l_baixa")
 

@@ -157,3 +157,11 @@ def test_exportar_mlflow_gera_csv_e_json(tmp_path, monkeypatch):
     assert linhas[0].startswith("nome,run_id") and len(linhas) == 3
     with pytest.raises(ValueError, match="não encontrado"):
         ex.exportar(f"sqlite:///{tmp_path / 'vazio.db'}", tmp_path / "r2")
+
+
+def test_conversa_confirmada_com_lixo_nao_vira_treino():
+    """Confirmações erradas (o que = "hoje") voltariam ao treino com peso 3 e ensinariam o erro."""
+    boa = {"tipo": "eventos", "fala": "hoje a tarde vou na igreja", "ficha": ["f_dia_hoje", "f_per_tarde", "f_oque", "<c5>"]}
+    lixo = {"tipo": "eventos", "fala": "Fale a rotina de hoje", "ficha": ["f_dia_hoje", "f_oque", "<c4>"]}
+    sem_o_que = {"tipo": "eventos", "fala": "hoje a tarde", "ficha": ["f_dia_hoje", "f_per_tarde"]}
+    assert gc.conversa_valida(boa) and not gc.conversa_valida(lixo) and not gc.conversa_valida(sem_o_que)

@@ -73,8 +73,8 @@ def test_lr_aquece_e_depois_cai():
 
 
 def test_treino_reduz_o_erro_e_aprende_intencao_e_atividade(tmp_path):
-    # 13 intenções e uma gramática grande: com menos de ~500 passos o aquecimento do lr ainda domina
-    rel = tr.executar(leituras(), CFG, ROTINA, [], tmp_path / "m", passos=600, lote=32, semente=1, log=lambda s: None,
+    # 17 intenções e uma gramática grande (com "o que tenho hoje as 19"): o modelo mínimo precisa de ~800 passos
+    rel = tr.executar(leituras(), CFG, ROTINA, [], tmp_path / "m", passos=800, lote=32, semente=1, log=lambda s: None,
                       **{**PEQUENO, "n_treino": 2000})
     assert rel["perda_teste"] < 0.25 * rel["perda_inicial_esperada"]
     t, b = rel["acuracia_teste_com_roteiro_certo"], rel["baselines_no_teste"]

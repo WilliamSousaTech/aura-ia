@@ -38,7 +38,7 @@ PARTES = ("treino", "validacao", "teste")
 PESOS_INTENCAO = {"relato": 0.16, "saudacao": 0.06, "umidade": 0.06, "temperatura": 0.06, "luz": 0.05,
                   "ambiente": 0.06, "conselho": 0.05, "rotina": 0.05, "agenda": 0.06, "outro_momento": 0.05,
                   "comentario": 0.03, "ajuda": 0.04, "desconhecida": 0.06,
-                  "plano": 0.06, "ensinar": 0.06, "semana": 0.04, "perguntar_fato": 0.05}
+                  "plano": 0.05, "ensinar": 0.05, "semana": 0.06, "perguntar_fato": 0.05}
 MEMORIA = ("plano", "ensinar", "semana", "perguntar_fato")      # intenções que usam a FICHA
 P_UNK_NOME = 0.35            # no treino, nomes/lugares viram <unk> às vezes: o modelo aprende a APONTAR, não decorar
 P_AVISO_SIMULADO = 0.40      # parte dos exemplos em que a pessoa já tinha avisado uma atividade (aprende a respeitar)
@@ -100,14 +100,14 @@ def _validar_memoria(m) -> None:
     if not isinstance(m, dict):
         raise ValueError("gramática: falta a seção 'memoria'")
     for chave in ("oque", "oque_teste", "materias", "materias_teste", "professores", "professores_teste",
-                  "plano_verbos", "plano_padroes", "ensinar_prof", "ensinar_aula", "semana_geral", "semana_dia",
+                  "plano_verbos", "plano_padroes", "ensinar_prof", "ensinar_aula", "semana_geral", "semana_dia", "semana_hora",
                   "perguntar_materia", "perguntar_geral", "resposta_plano", "resposta_ensinar", "resposta_consulta"):
         _lista_de_textos(m.get(chave), f"memoria.{chave}")
     for treino, teste in (("oque", "oque_teste"), ("materias", "materias_teste"), ("professores", "professores_teste")):
         if set(m[treino]) & set(m[teste]):
             raise ValueError(f"gramática: 'memoria.{teste}' não pode repetir itens de 'memoria.{treino}'")
     exigidos = {"plano_padroes": ("{quando}", "{verbo}", "{oque}"), "ensinar_prof": ("{materia}", "{prof}"),
-                "ensinar_aula": ("{materia}", "{quando}"), "semana_dia": ("{dia}",), "perguntar_materia": ("{materia}",),
+                "ensinar_aula": ("{materia}", "{quando}"), "semana_dia": ("{dia}",), "semana_hora": ("{dia}", "{hora}"), "perguntar_materia": ("{materia}",),
                 "resposta_plano": (c.MARCADOR_EVENTO,), "resposta_ensinar": (c.MARCADOR_FATO,),
                 "resposta_consulta": (c.MARCADOR_INFO,)}
     for chave, campos in exigidos.items():
@@ -462,8 +462,18 @@ def compor_memoria(rng: random.Random, g: dict, intencao: str, parte: str = "tre
                 texto = _pick(rng, m["ensinar_aula"]).format(materia=materia, quando=quando)
                 slots = [("f_materia", materia)]
         elif intencao == "semana":
-            if rng.random() < 0.5:
+            forma = rng.random()
+            if forma < 0.35:
                 texto = _pick(rng, m["semana_geral"])
+            elif forma < 0.55:                       # "o que tenho hoje as 19": o que há NAQUELA hora
+                d = rng.choice(("hoje", "hoje", "amanha") + c.DIAS)
+                artigo = "no " if d in ("sab", "dom") else "na "
+                dia_txt = d if d in ("hoje", "amanha") else _pick(rng, ("", artigo)) + _pick(rng, m["dias"][d])
+                hora = rng.choice((7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22))
+                hora_txt = _pick(rng, (f"as {hora}h", f"as {hora} horas", f"as {hora}", f"para as {hora}",
+                                       f"pras {hora}", f"{hora}h"))
+                texto = _pick(rng, m["semana_hora"]).format(dia=dia_txt.strip(), hora=hora_txt)
+                tempo = [f"f_dia_{d}", f"f_h_{hora}"]
             else:
                 d = rng.choice(("hoje", "amanha") + c.DIAS)
                 artigo = "no " if d in ("sab", "dom") else "na "
@@ -673,7 +683,24 @@ def conversa_valida(conv) -> bool:
     fala, ficha = tx.tokens_usuario(conv["fala"]), conv.get("ficha")
     if not fala or not isinstance(ficha, list) or not ficha or len(ficha) > c.MAX_FICHA:
         return False
-    return all(t in c.FICHA_TOKENS and (t not in c.COPIAS or c.COPIAS.index(t) < len(fala)) for t in ficha)
+    if not all(t in c.FICHA_TOKENS and (t not in c.COPIAS or c.COPIAS.index(t) < len(fala)) for t in ficha):
+        return False
+    # Cada campo copiado (o que, matéria, professor) precisa ser nome de alguma coisa. Confirmações erradas como
+    # "Fale a rotina de hoje" -> o que = "hoje" NÃO podem virar treino (o modelo aprenderia o erro, com peso 3).
+    originais, campos, campo = tx.palavras_originais(conv["fala"]), {}, None
+    for t in ficha:
+        if t in c.CAMPOS_FICHA:
+            campo = t
+            campos.setdefault(campo, [])
+        elif t in c.COPIAS and campo is not None:
+            i = c.COPIAS.index(t)
+            if i < len(originais):
+                campos[campo].append(originais[i])
+        else:
+            campo = None
+    if conv["tipo"] == "eventos" and "f_oque" not in campos:
+        return False
+    return all(tx.nome_util(palavras) for palavras in campos.values())
 
 
 def exemplo_de_conversa(rng: random.Random, g: dict, conv: dict, cfg: dict, rotina: ro.Rotina) -> Optional[Exemplo]:
