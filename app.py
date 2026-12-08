@@ -2,5 +2,13 @@
 
 O servidor de verdade está em servidor/app.py. Nada é lido ao importar: config.yaml, rotina.yaml,
 o modelo (pasta modelo/) e as variáveis do Firebase são carregados na primeira chamada.
+
+Com AURA_MODO=demo, sobe o modo demonstração público (servidor/demo.py): o mesmo app e o mesmo modelo,
+com o Firebase trocado por um banco em memória. Serve para publicar um demo sem expor dados pessoais.
 """
-from servidor.app import app  # noqa: F401
+import os
+
+if os.environ.get("AURA_MODO", "").strip().lower() == "demo":
+    from servidor.demo import app  # noqa: F401
+else:
+    from servidor.app import app  # noqa: F401
