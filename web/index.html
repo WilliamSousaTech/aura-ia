@@ -47,6 +47,7 @@ button { cursor: pointer; }
 /* topo */
 .topo { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; padding: .8rem 1rem .2rem; }
 .topo h1 { margin: 0; font-size: 1.05rem; font-weight: 650; letter-spacing: .01em; }
+.link-painel { margin-left: auto; font-size: .8rem; color: var(--acento); }
 .status { margin: 0; font-size: .78rem; color: var(--tinta2); display: flex; align-items: center; gap: .4rem; }
 .status::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: var(--tinta2); }
 .status.ok::before { background: var(--ok); }
@@ -135,6 +136,7 @@ button { cursor: pointer; }
 <div class="app">
   <header class="topo">
     <h1>Aura</h1>
+    <a class="link-painel" href="/painel">Painel da semana</a>
     <p id="status" class="status" role="status">Conectando</p>
   </header>
   <p id="faixa-demo" class="faixa-demo" hidden>Modo demonstração: as respostas desta tela não vêm da IA e os valores são de exemplo.</p>

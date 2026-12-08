@@ -6,13 +6,13 @@ Aura v1 is **reactive**: it answers when asked, and the routine is typed in by h
 
 | # | Feature | What it does | What it shows | Status |
 |---|---|---|---|---|
-| 1 | **Sensor and routine dashboard** | Room history, hours per activity per week, how much of the planned routine was followed | Big Data made visible: Parquet + DuckDB, charts | Planned |
+| 1 | **Sensor and routine dashboard** | Room history, hours per activity per week, how much of the planned routine was followed | Big Data made visible: a week of readings aggregated server-side, SVG charts | **Done** · `/painel` ([`servidor/painel.py`](../servidor/painel.py)); a Parquet + DuckDB store for longer history is still planned |
 | 2 | **Proactive reminders** | Push notifications: upcoming plans, “the room is above 33 °C, open the window”, a 7 am daily summary | Events, scheduling, a real product loop | Planned |
 | 3 | **Next-hour temperature forecast** | Predicts the room temperature one hour ahead and uses it in replies | A second ML problem (time series) with its own baseline and evaluation | Planned |
 | 4 | **Learning the routine** | Detects the likely activity from sensor and notice patterns and proposes routine changes for confirmation | Activity recognition from IoT data, human-in-the-loop | Planned |
 | 5 | **Multiple users** | Separate profiles, routines and sensors | Per-user data, privacy and a model that generalises | Planned |
 
-Suggested order: 1 and 2 (fast, visual) → 3 → 4 → 5.
+Suggested order: 1 (done) and 2 (fast, visual) → 3 → 4 → 5.
 
 ## Engineering and MLOps
 

@@ -44,6 +44,8 @@ TIMEOUT_S = 8                 # por pedido: a página desiste de /estado com 8 s
 VALIDADE_TOKEN_S = 50 * 60    # o token do Firebase vale 60 min
 ULTIMAS_N = 5                 # quantas leituras pedir para achar a mais nova que seja válida
 MAX_AVISOS = 50               # teto de avisos por consulta (limita tráfego e memória)
+MAX_AVISOS_PAINEL = 500       # o painel olha uma semana inteira de avisos
+MAX_HISTORICO = 12_000        # leituras por consulta do painel (~1 a cada 2 min: 7 dias = ~5 mil, ~350 KB)
 VARIAVEIS_AMBIENTE = ("FIREBASE_API_KEY", "FIREBASE_EMAIL", "FIREBASE_SENHA")
 _SLUG = re.compile(r"[a-z0-9_]{1,40}")
 
@@ -148,7 +150,27 @@ class ClienteFirebase:
         leituras, _rejeitadas = parse_leituras(dados)
         return leituras[-1] if leituras else None
 
-    def avisos_recentes(self, desde_ts: int, validas: Optional[Iterable[str]] = None) -> List[Tuple[int, str]]:
+    def leituras_desde(self, desde_ts: int, limite: int = MAX_HISTORICO) -> List[Leitura]:
+        """Leituras válidas com ts >= desde_ts, em ordem de tempo (para o painel). Até `limite` das mais novas.
+
+        A chave de /leituras é o próprio ts, então `orderBy=$key` + `startAt` filtra no Firebase e só a janela
+        pedida trafega. Leituras estragadas são descartadas pelo mesmo parse_leituras da coleta.
+        """
+        if isinstance(desde_ts, bool) or not isinstance(desde_ts, int) or desde_ts < 0:
+            raise ValueError("desde_ts precisa ser um inteiro >= 0 (segundos desde 1970)")
+        if isinstance(limite, bool) or not isinstance(limite, int) or not 1 <= limite <= MAX_HISTORICO:
+            raise ValueError(f"limite precisa ser um inteiro de 1 a {MAX_HISTORICO}")
+        parametros = {"orderBy": '"$key"', "startAt": f'"{desde_ts}"', "limitToLast": str(limite)}
+        dados = self._requisitar("GET", "leituras", parametros, None, "histórico")
+        if dados is None:
+            return []
+        if not isinstance(dados, dict):
+            raise ErroFirebase("resposta inesperada do Firebase ao ler o histórico de /leituras")
+        leituras, _rejeitadas = parse_leituras(dados)
+        return [x for x in leituras if x.ts >= desde_ts]
+
+    def avisos_recentes(self, desde_ts: int, validas: Optional[Iterable[str]] = None,
+                        limite: int = MAX_AVISOS) -> List[Tuple[int, str]]:
         """Avisos de atividade com ts >= desde_ts, como [(ts, atividade)] em ordem de tempo.
 
         Entradas malformadas (chave que não é número, ts absurdo, nome fora do padrão ou, se `validas` foi
@@ -156,7 +178,9 @@ class ClienteFirebase:
         """
         if isinstance(desde_ts, bool) or not isinstance(desde_ts, int) or desde_ts < 0:
             raise ValueError("desde_ts precisa ser um inteiro >= 0 (segundos desde 1970)")
-        parametros = {"orderBy": '"$key"', "startAt": f'"{desde_ts}"', "limitToLast": str(MAX_AVISOS)}
+        if isinstance(limite, bool) or not isinstance(limite, int) or not 1 <= limite <= MAX_AVISOS_PAINEL:
+            raise ValueError(f"limite precisa ser um inteiro de 1 a {MAX_AVISOS_PAINEL}")
+        parametros = {"orderBy": '"$key"', "startAt": f'"{desde_ts}"', "limitToLast": str(limite)}
         dados = self._requisitar("GET", "atividades", parametros, None, "avisos")
         if dados is None:
             return []

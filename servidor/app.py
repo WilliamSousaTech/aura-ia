@@ -8,6 +8,8 @@ Rotas (o contrato completo está no README):
     GET  /estado     leitura, contexto, linha do dia    com senha
     POST /perguntar  {"texto": "..."}                  com senha
     POST /atividade  {"atividade": "academia"}         com senha
+    GET  /painel     a página web/painel.html          com senha
+    GET  /painel/dados  histórico dos últimos 7 dias resumido (servidor/painel.py)   com senha
 
 Decisões:
 - Senha: HTTP Basic. Só a SENHA conta (o usuário digitado é ignorado), vinda da variável de ambiente
@@ -30,6 +32,7 @@ import logging
 import math
 import os
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
@@ -46,6 +49,7 @@ from datetime import timedelta
 
 from servidor import estado as es
 from servidor import memoria as mem
+from servidor import painel as pn
 from servidor import respostas_regras as rr
 from servidor.firebase_rest import ClienteFirebase
 from servidor.respostas_modelo import ResponderPadrao
@@ -58,6 +62,7 @@ CAMINHO_ROTINA = RAIZ / "rotina.yaml"
 PASTA_WEB = RAIZ / "web"
 
 VARIAVEL_SENHA = "SENHA_ACESSO"
+PAINEL_CACHE_S = 120         # o painel resume uma semana: recalcular a cada 2 min basta e poupa o Firebase
 SENHA_MIN = 8
 MAX_CORPO = 8 * 1024         # bytes: uma pergunta ou um aviso cabem folgados
 MAX_TEXTO = 1000             # caracteres da pergunta (o módulo de respostas só lê os 300 primeiros)
@@ -207,6 +212,8 @@ def criar_app(
     trava = threading.Lock()
     agora_local = relogio or (lambda: datetime.now(ro.FUSO_LOCAL))
     pagina = (pasta_web or PASTA_WEB) / "index.html"
+    pagina_painel = (pasta_web or PASTA_WEB) / "painel.html"
+    painel_cache: dict = {}
 
     def _variaveis() -> Mapping[str, str]:
         return os.environ if env is None else env
@@ -287,12 +294,27 @@ def criar_app(
             raise _Falha(422, M_JSON) from None
 
     # ---------------------------------------------------------------- tarefas bloqueantes
-    def _ler_pagina() -> bytes:
+    def _ler_pagina(caminho: Path = pagina) -> bytes:
         try:
-            return pagina.read_bytes()
+            return caminho.read_bytes()
         except OSError:
-            logger.error("página não encontrada: %s", pagina)
+            logger.error("página não encontrada: %s", caminho)
             raise _Falha(503, M_PAGINA) from None
+
+    def _painel() -> dict:
+        with trava:
+            guardado = painel_cache.get("dados")
+            if guardado and time.monotonic() - guardado[0] < PAINEL_CACHE_S:
+                return guardado[1]
+        agora, r, fb = agora_local(), _rotina(), _cliente_firebase()
+        inicio, _fim = pn.janela(agora)
+        desde = int(inicio.timestamp())
+        leituras = fb.leituras_desde(desde)
+        avisos = fb.avisos_recentes(desde, es.atividades_validas(r), limite=500)
+        dados = pn.montar_painel(leituras, avisos, r, agora)
+        with trava:
+            painel_cache["dados"] = (time.monotonic(), dados)
+        return dados
 
     def _estado_atual() -> dict:
         agora, r, c, fb = agora_local(), _rotina(), _config(), _cliente_firebase()
@@ -372,6 +394,17 @@ def criar_app(
         _autorizar(request)
         html = await _bloqueante(_ler_pagina)
         return Response(html, media_type="text/html; charset=utf-8", headers={**CABECALHOS, **CABECALHOS_HTML})
+
+    @app.get("/painel")
+    async def painel_pagina(request: Request):
+        _autorizar(request)
+        html = await _bloqueante(_ler_pagina, pagina_painel)
+        return Response(html, media_type="text/html; charset=utf-8", headers={**CABECALHOS, **CABECALHOS_HTML})
+
+    @app.get("/painel/dados")
+    async def painel_dados(request: Request):
+        _autorizar(request)
+        return _resposta_json(await _bloqueante(_painel))
 
     @app.get("/estado")
     async def estado(request: Request):

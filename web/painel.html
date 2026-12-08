@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Aura · Painel</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230B6E8E'/%3E%3Cpath d='M6 20h6l3-9 4 13 3-7h4' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --fundo: #E9EFF2; --papel: #FFFFFF; --tinta: #14212B; --tinta2: #51636F; --linha: #C5D1D8; --grade: #DDE5EA;
+  --acento: #0B6E8E; --quente: #B5502A; --umido: #2F6FA8; --atencao: #8A5A00; --erro: #A8261D;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fundo: #0E1820; --papel: #162530; --tinta: #E6EDF1; --tinta2: #9FB1BC; --linha: #2A3B46; --grade: #213440;
+    --acento: #58B7D8; --quente: #F08A5D; --umido: #7FB2E5; --atencao: #F2C066; --erro: #FF8A80;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fundo); color: var(--tinta); font-family: var(--sans); font-size: 16px; line-height: 1.45; }
+a { color: var(--acento); }
+:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+.pagina { max-width: 60rem; margin: 0 auto; padding: 1rem 1rem 2.5rem; }
+
+.topo { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.topo h1 { margin: 0; font-size: 1.05rem; font-weight: 650; }
+.topo a { font-size: .9rem; }
+.periodo { margin: .15rem 0 1.2rem; color: var(--tinta2); font-size: .85rem; }
+
+.manchete { margin: 0 0 1.4rem; font-family: var(--serif); font-size: clamp(1.25rem, 3.4vw, 1.7rem); line-height: 1.3; max-width: 38em; }
+
+.numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0; margin: 0 0 1.6rem; border-top: 1px solid var(--linha); border-bottom: 1px solid var(--linha); }
+.numeros > div { padding: .75rem .9rem .8rem 0; }
+.numeros > div + div { padding-left: .9rem; border-left: 1px solid var(--linha); }
+.numeros dt { font-size: .76rem; color: var(--tinta2); }
+.numeros dd { margin: .1rem 0 0; font-size: 1.45rem; font-weight: 620; font-variant-numeric: tabular-nums; }
+.numeros dd small { font-size: .78rem; font-weight: 400; color: var(--tinta2); }
+
+section { margin: 0 0 2rem; }
+h2 { margin: 0 0 .15rem; font-size: 1rem; font-weight: 650; }
+.sub { margin: 0 0 .6rem; color: var(--tinta2); font-size: .84rem; }
+
+.grafico { position: relative; }
+.grafico svg { display: block; width: 100%; height: auto; overflow: visible; }
+.grafico text { fill: var(--tinta2); font-size: 11px; font-family: var(--sans); font-variant-numeric: tabular-nums; }
+.grade line { stroke: var(--grade); stroke-width: 1; }
+.eixo-base { stroke: var(--linha); stroke-width: 1; }
+.noite { fill: var(--tinta); opacity: .045; }
+.cruz { stroke: var(--tinta2); stroke-width: 1; stroke-dasharray: 3 3; }
+.dica { position: absolute; z-index: 2; pointer-events: none; padding: .4rem .6rem; border-radius: .45rem; background: var(--tinta); color: var(--papel); font-size: .8rem; line-height: 1.35; white-space: nowrap; opacity: 0; transition: opacity .12s; }
+.dica.on { opacity: 1; }
+.grafico svg + .dica { box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+.dica b { font-weight: 650; }
+
+.mapa-wrap { overflow-x: auto; }
+.legenda-escala { display: flex; align-items: center; gap: .5rem; margin-top: .4rem; font-size: .76rem; color: var(--tinta2); }
+.legenda-escala span.barra { width: 8rem; height: .55rem; border-radius: .3rem; background: linear-gradient(90deg, color-mix(in srgb, var(--acento) 6%, var(--papel)), var(--acento)); }
+
+.ativ { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.ativ th { text-align: left; font-weight: 500; font-size: .76rem; color: var(--tinta2); padding: 0 .5rem .35rem 0; border-bottom: 1px solid var(--linha); }
+.ativ td { padding: .5rem .5rem .5rem 0; border-bottom: 1px solid var(--grade); vertical-align: middle; font-variant-numeric: tabular-nums; }
+.ativ th.num, .ativ td.num { text-align: right; }
+.nome { display: flex; align-items: center; gap: .5rem; white-space: nowrap; }
+.nome i { width: .7rem; height: .7rem; border-radius: 2px; flex: none; }
+.barra-h { position: relative; height: .6rem; min-width: 5rem; border-radius: 0 4px 4px 0; background: var(--grade); }
+.barra-h span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; }
+.col-barra { width: 32%; }
+
+details { margin-top: .6rem; font-size: .85rem; }
+summary { cursor: pointer; color: var(--acento); }
+.tabela-dados { max-height: 18rem; overflow: auto; margin-top: .5rem; border: 1px solid var(--linha); border-radius: .4rem; }
+.tabela-dados table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tabela-dados th, .tabela-dados td { padding: .25rem .6rem; text-align: right; border-bottom: 1px solid var(--grade); }
+.tabela-dados th:first-child, .tabela-dados td:first-child { text-align: left; }
+.tabela-dados thead th { position: sticky; top: 0; background: var(--papel); color: var(--tinta2); font-weight: 500; }
+
+.aviso { padding: .7rem .9rem; border-left: 3px solid var(--atencao); background: color-mix(in srgb, var(--atencao) 8%, transparent); font-size: .84rem; color: var(--tinta); }
+.estado { padding: 2rem 0; color: var(--tinta2); }
+.estado.erro { color: var(--erro); }
+.rolagem { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.ativ td { white-space: nowrap; }
+@media (max-width: 40rem) {
+  .col-barra { display: none; }
+  .numeros { grid-template-columns: 1fr 1fr; }
+  .numeros > div + div { border-left: 0; padding-left: 0; }
+  .numeros dd small { display: block; }
+  .grafico svg { min-width: 40rem; }       /* no celular o gráfico rola de lado em vez de virar letra miúda */
+  .mapa-wrap .grafico svg { min-width: 36rem; }
+}
+@media (prefers-reduced-motion: reduce) { .dica { transition: none; } }
+</style>
+</head>
+<body>
+<main class="pagina">
+  <header class="topo">
+    <h1>Aura · Painel</h1>
+    <a href="/">Voltar para a conversa</a>
+  </header>
+  <p id="periodo" class="periodo">Carregando os últimos 7 dias…</p>
+  <div id="conteudo"><p class="estado" role="status">Buscando o histórico do sensor.</p></div>
+</main>
+
+<script>
+"use strict";
+(function () {
+  const FUSO_MS = -3 * 3600 * 1000;
+  const DIAS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
+  const NOMES = {
+    trabalho: "Trabalho", faculdade: "Faculdade", academia: "Academia", dormir: "Dormir", jantar_dormir: "Jantar e dormir",
+    se_arrumar: "Se arrumar", almoco_livre: "Almoço livre", manha_livre: "Manhã livre", livre: "Livre"
+  };
+  // mesmas cores da linha do dia na página da conversa: a atividade tem a mesma cor nas duas telas
+  const CORES = {
+    trabalho: "#5B7DB1", faculdade: "#8A6FB5", academia: "#D2793B", dormir: "#3F4E66", jantar_dormir: "#3F4E66",
+    se_arrumar: "#C9A23D", almoco_livre: "#8FB59A", manha_livre: "#8FB59A", livre: "#8FB59A"
+  };
+  const $ = (id) => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+
+  function local(ts) { return new Date(ts * 1000 + FUSO_MS); }          // ler sempre com getUTC*
+  function diaSemana(d) { return DIAS[(d.getUTCDay() + 6) % 7]; }
+  function dataCurta(ts) { const d = local(ts); return `${diaSemana(d)} ${d.getUTCDate()}/${d.getUTCMonth() + 1}`; }
+  function hora(ts) { const d = local(ts); return String(d.getUTCHours()).padStart(2, "0") + "h"; }
+  function num(x, casas = 1) { return x == null ? "—" : x.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas }); }
+  function nome(slug) { return NOMES[slug] || slug.replace(/_/g, " "); }
+  function cor(slug) { return CORES[slug] || "#98A6AE"; }
+  function luzPct(ldr) { return ldr == null ? null : Math.round(ldr / 4095 * 100); }
+  function el(tag, attrs, pai) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (pai) pai.appendChild(e);
+    return e;
+  }
+  function html(tag, classe, texto) {
+    const e = document.createElement(tag);
+    if (classe) e.className = classe;
+    if (texto != null) e.textContent = texto;
+    return e;
+  }
+
+  // ------------------------------------------------------------------ gráfico de linha (uma medida por gráfico)
+  function grafico(serie, campo, opcoes) {
+    const W = 920, H = 190, M = { e: 34, d: 8, t: 10, b: 24 };
+    const pts = serie.map((p, i) => ({ i, ts: p.ts, v: p[campo], n: p.n }));
+    const validos = pts.filter((p) => p.v != null);
+    const caixa = html("div", "grafico");
+    const rola = html("div", "rolagem"); rola.appendChild(caixa);
+    if (!validos.length) { caixa.appendChild(html("p", "estado", "Sem leituras nesse período.")); return rola; }
+    let lo = Math.min(...validos.map((p) => p.v)), hi = Math.max(...validos.map((p) => p.v));
+    const passo = opcoes.passo;
+    lo = Math.floor(lo / passo) * passo; hi = Math.ceil(hi / passo) * passo;
+    if (hi === lo) hi = lo + passo;
+    const x = (i) => M.e + (W - M.e - M.d) * (i / Math.max(1, serie.length - 1));
+    const y = (v) => M.t + (H - M.t - M.b) * (1 - (v - lo) / (hi - lo));
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": opcoes.rotulo });
+
+    // noites (18h–6h) como faixas discretas: ajudam a ler o ritmo do dia sem competir com a linha
+    const meio = (W - M.e - M.d) / (2 * Math.max(1, serie.length - 1));
+    let comeco = null;
+    for (let i = 0; i <= serie.length; i++) {
+      const h = i < serie.length ? local(serie[i].ts).getUTCHours() : -1;
+      const noite = h >= 18 || (h >= 0 && h < 6);
+      if (noite && comeco === null) comeco = i;
+      if (!noite && comeco !== null) {
+        const x0 = Math.max(M.e, x(comeco) - meio), x1 = Math.min(W - M.d, x(i - 1) + meio);
+        el("rect", { class: "noite", x: x0, y: M.t, width: x1 - x0, height: H - M.t - M.b }, svg);
+        comeco = null;
+      }
+    }
+    const grade = el("g", { class: "grade" }, svg);
+    for (let v = lo; v <= hi + 1e-9; v += passo) {
+      el("line", { x1: M.e, x2: W - M.d, y1: y(v), y2: y(v) }, grade);
+      el("text", { x: M.e - 6, y: y(v) + 4, "text-anchor": "end" }, svg).textContent = num(v, 0);
+    }
+    el("line", { class: "eixo-base", x1: M.e, x2: W - M.d, y1: H - M.b, y2: H - M.b }, svg);
+    serie.forEach((p, i) => {
+      if (local(p.ts).getUTCHours() === 0) {
+        el("text", { x: x(i) + 3, y: H - 7 }, svg).textContent = dataCurta(p.ts);
+      }
+    });
+
+    // a linha quebra onde falta leitura: um buraco honesto em vez de uma ponte inventada
+    let d = "", aberto = false;
+    pts.forEach((p) => {
+      if (p.v == null) { aberto = false; return; }
+      d += (aberto ? "L" : "M") + x(p.i).toFixed(1) + " " + y(p.v).toFixed(1);
+      aberto = true;
+    });
+    el("path", { d, fill: "none", stroke: opcoes.cor, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+
+    const cruz = el("line", { class: "cruz", y1: M.t, y2: H - M.b, visibility: "hidden" }, svg);
+    const ponto = el("circle", { r: 4.5, fill: opcoes.cor, stroke: "var(--papel)", "stroke-width": 2, visibility: "hidden" }, svg);
+    const alvo = el("rect", { x: M.e, y: 0, width: W - M.e - M.d, height: H, fill: "transparent" }, svg);
+    const dica = html("div", "dica");
+    caixa.append(svg, dica);
+
+    function mostrar(evento) {
+      const r = svg.getBoundingClientRect();
+      const xv = (evento.clientX - r.left) * (W / r.width);
+      const i = Math.max(0, Math.min(serie.length - 1, Math.round((xv - M.e) / (W - M.e - M.d) * (serie.length - 1))));
+      const p = pts[i];
+      cruz.setAttribute("x1", x(i)); cruz.setAttribute("x2", x(i)); cruz.setAttribute("visibility", "visible");
+      if (p.v != null) { ponto.setAttribute("cx", x(i)); ponto.setAttribute("cy", y(p.v)); ponto.setAttribute("visibility", "visible"); }
+      else ponto.setAttribute("visibility", "hidden");
+      dica.innerHTML = "";
+      dica.append(html("b", null, p.v == null ? "sem leitura" : num(p.v) + " " + opcoes.unidade));
+      dica.append(document.createElement("br"), document.createTextNode(`${dataCurta(p.ts)}, ${hora(p.ts)} · ${p.n} leituras`));
+      const px = x(i) * (r.width / W);
+      dica.style.left = Math.min(Math.max(0, px - 70), r.width - 150) + "px";
+      dica.style.top = "-.4rem";
+      dica.classList.add("on");
+    }
+    function esconder() { cruz.setAttribute("visibility", "hidden"); ponto.setAttribute("visibility", "hidden"); dica.classList.remove("on"); }
+    alvo.addEventListener("pointermove", mostrar);
+    alvo.addEventListener("pointerdown", mostrar);
+    alvo.addEventListener("pointerleave", esconder);
+    return rola;
+  }
+
+  // ------------------------------------------------------------------ mapa de calor da luz (dia x hora)
+  function mapaLuz(mapa) {
+    const W = 920, cel = 34, M = { e: 36, t: 18 }, H = M.t + cel * 7 * 0.62 + 4;
+    const alt = cel * 0.62, larg = (W - M.e) / 24;
+    const caixa = html("div", "grafico");
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Luz média do quarto por dia da semana e hora" });
+    const dica = html("div", "dica");
+    for (let h = 0; h < 24; h += 3) el("text", { x: M.e + h * larg + larg / 2, y: 11, "text-anchor": "middle" }, svg).textContent = h + "h";
+    mapa.valores.forEach((linha, w) => {
+      el("text", { x: M.e - 8, y: M.t + w * alt + alt / 2 + 4, "text-anchor": "end" }, svg).textContent = DIAS[w];
+      linha.forEach((v, h) => {
+        const pct = luzPct(v);
+        const fill = v == null ? "var(--grade)" : `color-mix(in srgb, var(--acento) ${Math.max(6, pct)}%, var(--papel))`;
+        const r = el("rect", { x: M.e + h * larg + 1, y: M.t + w * alt + 1, width: larg - 2, height: alt - 2, rx: 3, fill }, svg);
+        r.addEventListener("pointerenter", () => {
+          const b = svg.getBoundingClientRect(), esc = b.width / W;
+          dica.textContent = `${DIAS[w]}, ${String(h).padStart(2, "0")}h: ` + (v == null ? "sem leitura" : `luz ${pct}% (${v} no LDR)`);
+          dica.style.left = Math.min(Math.max(0, (M.e + h * larg) * esc - 60), b.width - 190) + "px";
+          dica.style.top = (M.t + w * alt) * esc - 34 + "px";
+          dica.classList.add("on");
+        });
+        r.addEventListener("pointerleave", () => dica.classList.remove("on"));
+      });
+    });
+    caixa.append(svg, dica);
+    return caixa;
+  }
+
+  // ------------------------------------------------------------------ atividades
+  function tabelaAtividades(lista) {
+    const max = Math.max(1, ...lista.map((a) => a.horas_planejadas));
+    const t = html("table", "ativ");
+    const cab = t.createTHead().insertRow();
+    [["Atividade"], ["Horas na rotina", "col-barra"], ["Horas", "num"], ["Avisos", "num"], ["Temp. média", "num"], ["Luz média", "num"]]
+      .forEach(([txt, c]) => { const th = html("th", c || "", txt); th.scope = "col"; cab.appendChild(th); });
+    const corpo = t.createTBody();
+    lista.forEach((a) => {
+      const tr = corpo.insertRow();
+      const n = html("span", "nome"); const quad = document.createElement("i"); quad.style.background = cor(a.atividade);
+      n.append(quad, document.createTextNode(nome(a.atividade)));
+      tr.insertCell().appendChild(n);
+      const cb = tr.insertCell(); cb.className = "col-barra";
+      const bar = html("div", "barra-h"); const s = document.createElement("span");
+      s.style.width = (a.horas_planejadas / max * 100) + "%"; s.style.background = cor(a.atividade);
+      bar.appendChild(s); cb.appendChild(bar);
+      tr.insertCell().textContent = num(a.horas_planejadas, 0) + " h";
+      tr.insertCell().textContent = a.avisos ? `${a.avisos} · ${a.avisos_no_horario} no horário` : "—";
+      tr.insertCell().textContent = a.temp_media == null ? "—" : num(a.temp_media) + " °C";
+      tr.insertCell().textContent = a.luz_media == null ? "—" : luzPct(a.luz_media) + "%";
+      [...tr.cells].slice(2).forEach((c) => c.className = "num");
+    });
+    return t;
+  }
+
+  function tabelaHoras(serie) {
+    const det = html("details");
+    det.appendChild(html("summary", null, "Ver os números hora a hora"));
+    const box = html("div", "tabela-dados"); const t = html("table");
+    const cab = t.createTHead().insertRow();
+    ["Hora", "Temperatura (°C)", "Umidade (%)", "Luz (%)", "Leituras"].forEach((x) => { const th = html("th", null, x); th.scope = "col"; cab.appendChild(th); });
+    const corpo = t.createTBody();
+    serie.slice().reverse().forEach((p) => {
+      const tr = corpo.insertRow();
+      [`${dataCurta(p.ts)} ${hora(p.ts)}`, num(p.temp), num(p.umid), p.luz == null ? "—" : luzPct(p.luz), p.n].forEach((v) => tr.insertCell().textContent = v);
+    });
+    box.appendChild(t); det.appendChild(box);
+    return det;
+  }
+
+  function manchete(d) {
+    const ativ = d.atividades.filter((a) => a.temp_media != null && a.atividade !== "livre");
+    if (!ativ.length || !d.resumo.temp) return "Ainda não há leituras suficientes para resumir a semana.";
+    const quente = ativ.reduce((a, b) => (b.temp_media > a.temp_media ? b : a));
+    const fria = ativ.reduce((a, b) => (b.temp_media < a.temp_media ? b : a));
+    return `Nesta semana o quarto variou de ${num(d.resumo.temp.min)} a ${num(d.resumo.temp.max)} °C. ` +
+      `Fica mais quente na hora de ${nome(quente.atividade).toLowerCase()} (${num(quente.temp_media)} °C em média) ` +
+      `e mais fresco em ${nome(fria.atividade).toLowerCase()} (${num(fria.temp_media)} °C).`;
+  }
+
+  function secao(titulo, sub, ...filhos) {
+    const s = html("section"); s.appendChild(html("h2", null, titulo));
+    if (sub) s.appendChild(html("p", "sub", sub));
+    filhos.forEach((f) => s.appendChild(f));
+    return s;
+  }
+
+  function desenhar(d) {
+    $("periodo").textContent = `De ${dataCurta(d.inicio_ts)} a ${dataCurta(d.fim_ts - 1)} · horário de Brasília (UTC−3)`;
+    const raiz = $("conteudo"); raiz.innerHTML = "";
+    raiz.appendChild(html("p", "manchete", manchete(d)));
+
+    const r = d.resumo, ad = d.aderencia;
+    const dl = html("dl", "numeros");
+    const item = (rot, valor, extra) => {
+      const div = html("div"); div.appendChild(html("dt", null, rot));
+      const dd = html("dd", null, valor); if (extra) { dd.append(" "); dd.appendChild(html("small", null, extra)); }
+      div.appendChild(dd); dl.appendChild(div);
+    };
+    item("Leituras do sensor", r.leituras.toLocaleString("pt-BR"), `${num(r.cobertura_pct, 0)}% das horas`);
+    item("Temperatura média", r.temp ? num(r.temp.media) + " °C" : "—", r.temp ? `${num(r.temp.min)}–${num(r.temp.max)}` : "");
+    item("Umidade média", r.umid ? num(r.umid.media, 0) + " %" : "—", r.umid ? `${num(r.umid.min, 0)}–${num(r.umid.max, 0)}` : "");
+    item("Avisos no horário", ad.pct == null ? "—" : num(ad.pct, 0) + " %", `${ad.no_horario} de ${ad.avisos}`);
+    raiz.appendChild(dl);
+
+    raiz.appendChild(secao("Temperatura", "Média de cada hora, em °C. As faixas sombreadas são as noites (18h às 6h).",
+      grafico(d.serie, "temp", { cor: "var(--quente)", unidade: "°C", passo: 1, rotulo: "Temperatura média por hora nos últimos 7 dias" })));
+    raiz.appendChild(secao("Umidade", "Média de cada hora, em %.",
+      grafico(d.serie, "umid", { cor: "var(--umido)", unidade: "%", passo: 5, rotulo: "Umidade média por hora nos últimos 7 dias" }), tabelaHoras(d.serie)));
+
+    const mapaWrap = html("div", "mapa-wrap"); mapaWrap.appendChild(mapaLuz(d.mapa_luz));
+    const escala = html("div", "legenda-escala");
+    escala.append(document.createTextNode("pouca luz"), html("span", "barra"), document.createTextNode("muita luz"));
+    raiz.appendChild(secao("Ritmo de luz", "Luz média do quarto em cada hora da semana. Mostra quando o quarto está ocupado, com sol ou com a lâmpada acesa.",
+      mapaWrap, escala));
+
+    raiz.appendChild(secao("Rotina da semana",
+      "Horas que a sua rotina reserva para cada atividade, quantos avisos você deu e como estava o quarto enquanto ela estava prevista.",
+      Object.assign(html("div", "rolagem"), { tabIndex: 0 })));
+    raiz.lastChild.lastChild.appendChild(tabelaAtividades(d.atividades));
+
+    raiz.appendChild(html("p", "aviso", d.aviso));
+    raiz.querySelectorAll(".rolagem > .grafico").forEach((g) => { g.parentNode.scrollLeft = g.parentNode.scrollWidth; });   // celular: começa no dia de hoje
+  }
+
+  async function carregar() {
+    try {
+      const resp = await fetch("/painel/dados", { cache: "no-store" });
+      const corpo = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(corpo.detalhe || `Erro ${resp.status} ao buscar o histórico.`);
+      desenhar(corpo);
+    } catch (e) {
+      $("periodo").textContent = "";
+      const p = html("p", "estado erro", (e && e.message) || "Não consegui carregar o painel.");
+      p.setAttribute("role", "alert");
+      $("conteudo").replaceChildren(p);
+    }
+  }
+  carregar();
+})();
+</script>
+</body>
+</html>

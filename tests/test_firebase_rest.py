@@ -658,3 +658,41 @@ def test_relogio_do_servidor_um_segundo_antes_do_ts_minimo_recusa():
     with pytest.raises(ErroFirebase, match="relógio"):
         cliente(banco, Relogio(float(bf.TS_MINIMO - 1))).registrar_atividade("estudo", VALIDAS)
     assert banco.atividades == {}
+
+
+# ======================================================================================
+# Histórico para o painel
+# ======================================================================================
+def test_leituras_desde_parametros_e_ordem():
+    http = Roteiro(login_ok(), (200, banco_leituras(T0 + 240, T0, T0 + 120)))
+    leituras = cliente(http).leituras_desde(T0)
+    assert [x.ts for x in leituras] == [T0, T0 + 120, T0 + 240]
+    q = http.consulta(1)
+    assert urllib.parse.urlparse(http.chamadas[1][1]).path == "/leituras.json"
+    assert q["orderBy"] == ['"$key"'] and q["startAt"] == [f'"{T0}"'] and q["limitToLast"] == [str(fr.MAX_HISTORICO)]
+
+
+def test_leituras_desde_vazio_e_descarta_estragadas_e_antigas():
+    assert cliente(Roteiro(login_ok(), (200, "null"))).leituras_desde(T0) == []
+    corpo = json.dumps({str(T0): leitura_json(T0), str(T0 + 1): {"ts": T0 + 1}, str(T0 - 5): leitura_json(T0 - 5)})
+    assert [x.ts for x in cliente(Roteiro(login_ok(), (200, corpo))).leituras_desde(T0)] == [T0]
+
+
+def test_leituras_desde_resposta_estranha_vira_erro_sem_segredo():
+    with pytest.raises(ErroFirebase) as e:
+        cliente(Roteiro(login_ok(), (200, "[1, 2]"))).leituras_desde(T0)
+    assert not any(s in str(e.value) for s in SEGREDOS)
+
+
+@pytest.mark.parametrize("desde, limite", [(-1, 10), (True, 10), ("1", 10), (T0, 0), (T0, fr.MAX_HISTORICO + 1), (T0, True)])
+def test_leituras_desde_recusa_argumentos_ruins(desde, limite):
+    with pytest.raises(ValueError):
+        cliente(Roteiro()).leituras_desde(desde, limite)
+
+
+def test_avisos_limite_maior_para_o_painel():
+    http = Roteiro(login_ok(), (200, "null"))
+    cliente(http).avisos_recentes(T0, limite=fr.MAX_AVISOS_PAINEL)
+    assert http.consulta(1)["limitToLast"] == [str(fr.MAX_AVISOS_PAINEL)]
+    with pytest.raises(ValueError):
+        cliente(Roteiro()).avisos_recentes(T0, limite=fr.MAX_AVISOS_PAINEL + 1)
