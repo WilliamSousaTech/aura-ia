@@ -5,7 +5,7 @@ por um ESP32) e a **rotina de estudo** do William. Ela conversa pelo celular, le
 que a pessoa ensina, e responde sempre com o aviso de **protótipo em calibração** e a incerteza do sensor.
 O núcleo é um **Transformer decoder (estilo GPT) com pesos aleatórios no início**, treinado pelo autor em CPU.
 
-> Manual técnico completo (fiação, firmware, Firebase, servidor, testes da página): [`docs/OPERACAO.md`](docs/OPERACAO.md).
+> Manual técnico completo (fiação, firmware, Firebase, servidor, testes da página): [`docs/OPERACAO.md`](OPERACAO.md).
 
 ## 1. Problema e usuário
 - **Usuário:** estudante (o próprio autor), pelo celular, em qualquer lugar.
