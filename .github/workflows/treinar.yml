@@ -20,7 +20,28 @@ permissions:
   contents: read
 
 jobs:
+  # Sem os segredos do Firebase e da Vercel configurados no repositório, o treino é pulado (cinza) em vez de
+  # falhar todo dia. Para ativar: Settings > Secrets and variables > Actions.
+  verificar:
+    runs-on: ubuntu-latest
+    outputs:
+      pronto: ${{ steps.segredos.outputs.pronto }}
+    steps:
+      - id: segredos
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -n "$FIREBASE_API_KEY" ] && [ -n "$VERCEL_TOKEN" ]; then
+            echo "pronto=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "pronto=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Segredos do Firebase/Vercel não configurados: treino automático pulado."
+          fi
+
   treinar:
+    needs: verificar
+    if: needs.verificar.outputs.pronto == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
