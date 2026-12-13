@@ -18,7 +18,7 @@ import math
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import yaml
 
@@ -30,7 +30,9 @@ RAW, PROCESSED, CURATED = Path("data/raw"), Path("data/processed"), Path("data/c
 FAIXAS = {"temp_c": (0.0, 60.0), "umid_pct": (0.0, 100.0), "ldr": (0, 4095)}
 SALTO_TEMP = 5.0         # °C entre leituras seguidas (< 3 min) = suspeito; é contado, não removido
 BURACO_S = 90            # intervalo maior que isso entre leituras = buraco
-PARAMS_PADRAO = {"semente": 42, "n_treino": 6000, "n_validacao": 600, "n_teste": 600, "n_cobertura": 3000}
+PARAMS_PADRAO = {"semente": 42, "n_treino": 6000, "n_validacao": 600, "n_teste": 600, "n_cobertura": 3000,
+                 "leituras": "raw", "dias_sinteticos": 14}
+ORIGENS_LEITURAS = ("raw", "sinteticas")
 
 
 def sha256(caminho: Path) -> str:
@@ -78,6 +80,14 @@ def validar_leituras(caminho: Path) -> Tuple[List[Leitura], dict]:
                 continue
             vistas[x.ts] = x
     leituras = sorted(vistas.values(), key=lambda l: l.ts)
+    return leituras, resumir_leituras(leituras, q)
+
+
+def resumir_leituras(leituras: List[Leitura], q: Optional[dict] = None) -> dict:
+    """Buracos, saltos suspeitos, período e mín/máx/média. Serve para as leituras reais e para as simuladas."""
+    q = dict(q or {"linhas_brutas": len(leituras), "esquema_ok": True, "invalidas": 0, "nao_numericas": 0,
+                   "fora_de_faixa": 0, "duplicadas": 0, "fora_de_ordem": 0})
+    q.update({"saltos_suspeitos_temp": 0, "buracos": 0, "maior_buraco_s": 0})
     for a, b in zip(leituras, leituras[1:]):
         dt = b.ts - a.ts
         if dt > BURACO_S:
@@ -93,7 +103,7 @@ def validar_leituras(caminho: Path) -> Tuple[List[Leitura], dict]:
         for k in ("temp_c", "umid_pct", "ldr"):
             v = [getattr(x, k) for x in leituras]
             q[f"{k}_min"], q[f"{k}_max"], q[f"{k}_media"] = min(v), max(v), round(sum(v) / len(v), 2)
-    return leituras, q
+    return q
 
 
 def validar_atividades(caminho: Path, atividades_validas: Sequence[str]) -> Tuple[List[Tuple[int, str]], dict]:
@@ -161,8 +171,14 @@ def manifesto(raw: Path, q_leit: dict, q_ativ: dict, corpus: dict, params: dict,
     arquivos = {p.name: {"sha256": sha256(p), "bytes": p.stat().st_size} for p in sorted(raw.glob("*.csv"))}
     partes = {p: {"exemplos": len(corpus[p]), "intencoes": contar(corpus[p], "intencao"),
                   "origens": contar(corpus[p], "origem")} for p in corpus}
-    return {
-        "dataset": "aura-quarto-v" + datetime.now(timezone.utc).strftime("%Y%m%d"),
+    sinteticas = q_leit.get("origem") == "sinteticas"
+    extra = {}
+    if sinteticas:
+        extra = {"fonte": "Leituras SIMULADAS (coleta/leituras_sinteticas.py: 1 por minuto, padrões plausíveis do "
+                          "quarto) + texto da gramática escrita pelos autores. Sem dados pessoais.",
+                 "permissao": "Dados simulados: podem ser publicados e refeitos por qualquer pessoa com a mesma semente."}
+    return {**{
+        "dataset": ("aura-sintetico-v" if sinteticas else "aura-quarto-v") + datetime.now(timezone.utc).strftime("%Y%m%d"),
         "fonte": "ESP32 + DHT11 (temperatura e umidade) + LDR (luz) -> Firebase Realtime Database (/leituras); "
                  "relatos de atividade pelo celular (/atividades). Texto das conversas: gramática escrita pelos autores.",
         "permissao": "Dados do próprio autor, coletados no próprio quarto, para uso acadêmico. Não publicados no Git "
@@ -192,7 +208,7 @@ def manifesto(raw: Path, q_leit: dict, q_ativ: dict, corpus: dict, params: dict,
             "As respostas vêm de uma gramática; o modelo aprende a combiná-las, não conhecimento geral.",
             "Rótulos de atividade vêm da rotina cadastrada e dos relatos (avaliação parcialmente circular).",
         ],
-    }
+    }, **extra}
 
 
 def preparar(raw: Path = RAW, processed: Path = PROCESSED, curated: Path = CURATED, params: dict = None,
@@ -203,7 +219,15 @@ def preparar(raw: Path = RAW, processed: Path = PROCESSED, curated: Path = CURAT
     cfg_sensores = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
     rotina = ro.ler_rotina(rotina_yaml)
     atividades = gc.atividades_do_modelo(rotina)
-    leituras, q_leit = validar_leituras(raw / "leituras.csv")
+    if params["leituras"] not in ORIGENS_LEITURAS:
+        raise ValueError(f"preparar.leituras deve ser um de {ORIGENS_LEITURAS}, veio {params['leituras']!r}")
+    if params["leituras"] == "sinteticas":       # sem os CSVs do ESP32: leituras simuladas (coleta/leituras_sinteticas.py)
+        from coleta import leituras_sinteticas as ls
+        leituras = ls.gerar(dias=params["dias_sinteticos"], semente=params["semente"])
+        q_leit = dict(resumir_leituras(leituras), origem="sinteticas")
+    else:
+        leituras, q_leit = validar_leituras(raw / "leituras.csv")
+        q_leit["origem"] = "raw"
     relatos, q_ativ = validar_atividades(raw / "atividades.csv", atividades)
     conversas, q_conv = validar_conversas(raw / "conversas.jsonl")
     processed.mkdir(parents=True, exist_ok=True)

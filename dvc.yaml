@@ -6,6 +6,7 @@ stages:
     deps:
       - data/raw
       - coleta/preparar.py
+      - coleta/leituras_sinteticas.py
       - coleta/rotina.py
       - ia/gerador_corpus.py
       - ia/contexto.py

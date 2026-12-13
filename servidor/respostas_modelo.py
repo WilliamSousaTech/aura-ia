@@ -46,6 +46,9 @@ _COM_SENSOR = ("relato", "saudacao", "umidade", "temperatura", "luz", "ambiente"
 PALAVRAS_DE_PERGUNTA = frozenset({"tenho", "terei", "qual", "quais", "quando", "como", "onde", "quanto", "quantos",
                                   "amanha", "ontem", "sera", "devo", "posso", "que", "oque", "porque"})
 LIMIAR_DESCONHECIDAS = 0.6    # se 60 % ou mais das palavras são desconhecidas, a pergunta está fora do assunto
+# Com quase tudo desconhecido, as regras só valem se acharem um ASSUNTO da Aura (sensor ou rotina). "Conselho" casa
+# palavras soltas como "fazer" e "posso" ("como fazer pão de queijo"): sozinho, isso não diz o assunto -> recusa.
+INTENCOES_FRACAS_DAS_REGRAS = frozenset({"conselho"})
 
 
 def eh_pergunta(fala) -> bool:
@@ -113,7 +116,10 @@ def criar_responder(modelo: ModeloNumpy, vocab, fallback: ResponderFn = rr.respo
             return fallback(texto, estado, cfg)
         palavras = tx.palavras_de_assunto(fala)        # sem "o", "que", "de"... e sem o "?"
         if len(palavras) >= 2 and sum(p not in vocab.stoi for p in palavras) / len(palavras) >= LIMIAR_DESCONHECIDAS:
-            return fallback(texto, estado, cfg)      # quase tudo desconhecido: rede de segurança das regras
+            pelas_regras = fallback(texto, estado, cfg)      # quase tudo desconhecido: rede de segurança das regras
+            if pelas_regras.get("intencao") in INTENCOES_FRACAS_DAS_REGRAS:
+                return rr.recusar()
+            return pelas_regras
         try:
             ctx = c.contexto_de_estado(estado, cfg)
             disponiveis = set(ctx.valores) | {c.MARCADOR_EVENTO, c.MARCADOR_FATO, c.MARCADOR_INFO}   # vêm da memória

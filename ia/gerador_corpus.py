@@ -35,10 +35,11 @@ from servidor import estado as es
 
 CAMINHO_GRAMATICA = Path(__file__).with_name("gramatica.yaml")
 PARTES = ("treino", "validacao", "teste")
-PESOS_INTENCAO = {"relato": 0.16, "saudacao": 0.06, "umidade": 0.06, "temperatura": 0.06, "luz": 0.05,
-                  "ambiente": 0.06, "conselho": 0.05, "rotina": 0.05, "agenda": 0.06, "outro_momento": 0.05,
-                  "comentario": 0.03, "ajuda": 0.04, "desconhecida": 0.06,
-                  "plano": 0.05, "ensinar": 0.05, "semana": 0.06, "perguntar_fato": 0.05}
+# v1.1: mais exemplos de "o que tenho hoje" (semana), de planos e de perguntas fora do assunto (soma = 1).
+PESOS_INTENCAO = {"relato": 0.13, "saudacao": 0.06, "umidade": 0.05, "temperatura": 0.05, "luz": 0.05,
+                  "ambiente": 0.05, "conselho": 0.05, "rotina": 0.05, "agenda": 0.05, "outro_momento": 0.04,
+                  "comentario": 0.03, "ajuda": 0.04, "desconhecida": 0.09,
+                  "plano": 0.07, "ensinar": 0.05, "semana": 0.09, "perguntar_fato": 0.05}
 MEMORIA = ("plano", "ensinar", "semana", "perguntar_fato")      # intenções que usam a FICHA
 P_UNK_NOME = 0.35            # no treino, nomes/lugares viram <unk> às vezes: o modelo aprende a APONTAR, não decorar
 P_AVISO_SIMULADO = 0.40      # parte dos exemplos em que a pessoa já tinha avisado uma atividade (aprende a respeitar)
@@ -106,6 +107,12 @@ def _validar_memoria(m) -> None:
     for treino, teste in (("oque", "oque_teste"), ("materias", "materias_teste"), ("professores", "professores_teste")):
         if set(m[treino]) & set(m[teste]):
             raise ValueError(f"gramática: 'memoria.{teste}' não pode repetir itens de 'memoria.{treino}'")
+    for chave in ("semana_hoje", "semana_periodo"):         # opcionais (v1.1)
+        if chave in m:
+            _lista_de_textos(m[chave], f"memoria.{chave}")
+    for frase in m.get("semana_periodo", ()):
+        if "{dia}" not in frase or "{periodo}" not in frase:
+            raise ValueError(f"gramática: 'memoria.semana_periodo' precisa de {{dia}} e {{periodo}} em {frase!r}")
     exigidos = {"plano_padroes": ("{quando}", "{verbo}", "{oque}"), "ensinar_prof": ("{materia}", "{prof}"),
                 "ensinar_aula": ("{materia}", "{quando}"), "semana_dia": ("{dia}",), "semana_hora": ("{dia}", "{hora}"), "perguntar_materia": ("{materia}",),
                 "resposta_plano": (c.MARCADOR_EVENTO,), "resposta_ensinar": (c.MARCADOR_FATO,),
@@ -463,9 +470,21 @@ def compor_memoria(rng: random.Random, g: dict, intencao: str, parte: str = "tre
                 slots = [("f_materia", materia)]
         elif intencao == "semana":
             forma = rng.random()
-            if forma < 0.35:
+            if forma < 0.25:
                 texto = _pick(rng, m["semana_geral"])
-            elif forma < 0.55:                       # "o que tenho hoje as 19": o que há NAQUELA hora
+            elif forma < 0.40 and m.get("semana_hoje"):      # "quais meus planos": sem dia = hoje
+                texto = _pick(rng, m["semana_hoje"])
+                tempo = ["f_dia_hoje"]
+            elif forma < 0.55 and m.get("semana_periodo"):   # "o que tenho hoje a noite": o dia, só no período
+                d = rng.choice(("hoje", "hoje", "hoje", "amanha") + c.DIAS)
+                artigo = "no " if d in ("sab", "dom") else "na "
+                dia_txt = d if d in ("hoje", "amanha") else _pick(rng, ("", artigo)) + _pick(rng, m["dias"][d])
+                if d == "hoje" and rng.random() < 0.3:
+                    dia_txt = ""                              # "o que tenho a noite" também é hoje
+                per = rng.choice(c.PERIODOS_FICHA)
+                texto = _pick(rng, m["semana_periodo"]).format(dia=dia_txt.strip(), periodo=_pick(rng, m["periodos"][per]))
+                tempo = [f"f_dia_{d}", f"f_per_{per}"]
+            elif forma < 0.70:                       # "o que tenho hoje as 19": o que há NAQUELA hora
                 d = rng.choice(("hoje", "hoje", "amanha") + c.DIAS)
                 artigo = "no " if d in ("sab", "dom") else "na "
                 dia_txt = d if d in ("hoje", "amanha") else _pick(rng, ("", artigo)) + _pick(rng, m["dias"][d])
@@ -489,6 +508,8 @@ def compor_memoria(rng: random.Random, g: dict, intencao: str, parte: str = "tre
                 texto = _pick(rng, m["perguntar_geral"])
         else:
             raise ValueError(f"intenção sem memória: {intencao}")
+        texto = " ".join(texto.replace("pra na ", "pra ").replace("pra no ", "pro ").replace("de na ", "de ")
+                         .replace("de no ", "do ").split())
         if rng.random() < 0.1:
             texto = _pick(rng, ("oi ", "aura ", "ola ")) + texto
         if intencao in PERGUNTAS and rng.random() < P_PERGUNTA:

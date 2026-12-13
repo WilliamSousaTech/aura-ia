@@ -1,13 +1,15 @@
 # Parâmetros do pipeline (lidos por coleta/preparar.py e ia/experimentos.py; o DVC detecta mudanças aqui).
 preparar:
   semente: 42          # mesma semente = mesmo corpus
-  n_treino: 6000       # exemplos de treino tirados das leituras reais (+ n_cobertura simulados)
+  n_treino: 9000       # exemplos de treino tirados das leituras (+ n_cobertura simulados); v1.1: 6000 -> 9000
   n_validacao: 600
   n_teste: 600
   n_cobertura: 3000    # horários sorteados da semana (só no treino)
+  leituras: sinteticas # v1.1: "raw" = CSVs do ESP32 em data/raw (DVC); "sinteticas" = coleta/leituras_sinteticas.py
+  dias_sinteticos: 14  # dias de leituras simuladas (1 por minuto)
 
 treino:
-  passos: 2000         # passos do otimizador (AdamW) por experimento
+  passos: 3000         # passos do otimizador (AdamW) por experimento; v1.1: 2000 -> 3000 (gramática maior)
   lote: 64
   semente: 42
   n_embd: 64           # largura dos vetores

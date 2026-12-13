@@ -40,11 +40,29 @@ def _norm(texto: str) -> str:
 # ======================================================================================
 # Ficha -> estrutura
 # ======================================================================================
+# v1.1: o que a pessoa vai fazer nunca começa com preposição ("de cálculo", "com a família", "do projeto"). Se o
+# modelo apontou a partir da preposição, o servidor inclui a palavra anterior ("prova de cálculo"), desde que ela
+# não seja o verbo ou o lugar da frase ("tenho", "vou na"...).
+_PREPOSICOES_INICIO = frozenset({"de", "do", "da", "dos", "das", "com", "e"})
+_NAO_INCLUIR_ANTES = frozenset({"tenho", "vou", "irei", "ir", "ter", "preciso", "na", "no", "pra", "para", "ao", "a",
+                                "o", "que", "hoje", "amanha", "aura", "ai", "olha", "lembra", "anota", "h"})
+# Um plano precisa dizer QUANDO ("hoje", "amanhã", "sexta", "às 19h"...). Sem isso não é plano: não propõe guardar.
+_PALAVRAS_DE_TEMPO = frozenset({"hoje", "amanha", "depois", "tarde", "noite", "manha", "cedo", "daqui", "segunda",
+                                "terca", "quarta", "quinta", "sexta", "sabado", "domingo", "semana", "madrugada"})
+_RE_HORA = re.compile(r"^\d{1,2}(h|hs|horas?)?$")
+
+
+def tem_tempo(texto) -> bool:
+    """True se a frase diz quando: uma palavra de tempo ou uma hora ("19h", "as 10")."""
+    return any(t in _PALAVRAS_DE_TEMPO or _RE_HORA.fullmatch(t) for t in _norm(texto).split())
+
+
 def ler_ficha(ficha: Sequence[str], originais: Sequence[str]) -> dict:
     """{dia, rep, periodo, hora, oque, materia, prof} a partir dos tokens da ficha e das palavras originais."""
     r: Dict[str, object] = {"dia": None, "rep": False, "periodo": None, "hora": None, "oque": None, "materia": None,
                             "prof": None}
     campo = None
+    inicio_oque = None
     pedacos: Dict[str, List[str]] = {}
     for t in ficha:
         if t.startswith("f_dia_"):
@@ -61,7 +79,13 @@ def ler_ficha(ficha: Sequence[str], originais: Sequence[str]) -> dict:
         elif t in c.COPIAS and campo is not None:
             i = c.COPIAS.index(t)
             if i < len(originais):
+                if campo == "oque" and not pedacos[campo]:
+                    inicio_oque = i
                 pedacos[campo].append(originais[i])
+    oque = pedacos.get("oque") or []
+    if (len(oque) > 1 and inicio_oque and _norm(oque[0]) in _PREPOSICOES_INICIO and tx.nome_util(oque[1:])
+            and _norm(originais[inicio_oque - 1]) not in _NAO_INCLUIR_ANTES):
+        oque.insert(0, originais[inicio_oque - 1])
     for k, palavras in pedacos.items():
         if palavras:
             r[k] = " ".join(palavras)[:MAX_TEXTO]
@@ -83,7 +107,7 @@ def proposta(intencao: str, ficha: Sequence[str], texto: str, hoje: date, criado
     for campo in ("oque", "materia", "prof"):           # "de", "hoje", "as 19" não são nome de nada: descarta
         if f[campo] is not None and not tx.nome_util(f[campo]):
             f[campo] = None
-    if intencao == "plano" and f["oque"]:
+    if intencao == "plano" and f["oque"] and tem_tempo(texto):
         return {"tipo": "eventos", "item": {"oque": f["oque"], "data": _data_do_dia(f["dia"], hoje).isoformat(),
                                             "periodo": f["periodo"], "hora": f["hora"], "criado_ts": criado_ts}}
     if intencao == "ensinar" and f["materia"] and f["prof"]:
@@ -179,9 +203,13 @@ def _hora_de(hhmm) -> Optional[int]:
         return None
 
 
+HORAS_PERIODO = {"manha": (6, 12), "tarde": (12, 18), "noite": (18, 24)}
+
+
 def _do_dia(dia: str, data: date, memoria: dict, semana_rotina: dict, hoje: date, nome=_nome_slug,
-            hora: Optional[int] = None) -> List[str]:
-    """O que o dia tem: blocos da rotina + aulas + eventos. Com `hora`, só o que acontece naquela hora."""
+            hora: Optional[int] = None, periodo: Optional[str] = None) -> List[str]:
+    """O que o dia tem: blocos da rotina + aulas + eventos. Com `hora`, só o que acontece naquela hora; com
+    `periodo` (manha/tarde/noite), só o que acontece naquele período."""
     blocos = [b for b in (semana_rotina or {}).get(dia, []) if b.get("atividade") not in (None, "livre", "dormir")]
     aulas = [a for a in _validos(_itens(memoria, "aulas"), "materia") if a.get("dia") == dia]
     eventos = [e for e in _validos(_itens(memoria, "eventos"), "oque") if e.get("data") == data.isoformat()]
@@ -191,6 +219,13 @@ def _do_dia(dia: str, data: date, memoria: dict, semana_rotina: dict, hoje: date
         blocos = [b for b in blocos if dentro(_hora_de(b.get("inicio")), _hora_de(b.get("fim")))]
         aulas = [a for a in aulas if a.get("hora") == hora or (a.get("hora") is None and a.get("periodo") == per)]
         eventos = [e for e in eventos if e.get("hora") == hora or (e.get("hora") is None and e.get("periodo") == per)]
+    elif periodo in HORAS_PERIODO:
+        ps, pe = HORAS_PERIODO[periodo]
+        no_periodo = lambda h: h is not None and ps <= h < pe                                         # noqa: E731
+        cruza = lambda ini, fim: ini is not None and fim is not None and ini < pe and (fim if fim > ini else 24) > ps  # noqa: E731
+        blocos = [b for b in blocos if cruza(_hora_de(b.get("inicio")), _hora_de(b.get("fim")))]
+        aulas = [a for a in aulas if no_periodo(a.get("hora")) or (a.get("hora") is None and a.get("periodo") == periodo)]
+        eventos = [e for e in eventos if no_periodo(e.get("hora")) or (e.get("hora") is None and e.get("periodo") == periodo)]
     itens = [f"{nome(b['atividade'])} {b['inicio']}–{b['fim']}" for b in blocos]
     itens += [formatar({"tipo": "aulas", "item": a}, hoje).replace(" toda ", " ").replace(" todo ", " ") for a in aulas]
     itens += [f"{e['oque']}{' ' + _quando(None, None, e.get('periodo'), e.get('hora'), hoje) if e.get('periodo') or e.get('hora') is not None else ''}"
@@ -213,6 +248,10 @@ def consulta(intencao: str, ficha: Sequence[str], texto: str, memoria: Optional[
                 quando = f"{rotulo} às {f['hora']}h"
                 return f"{quando} você tem: " + "; ".join(itens) if itens else \
                     f"{quando} não tem nada marcado na rotina: é tempo livre"
+            if f["periodo"] in HORAS_PERIODO:
+                itens = _do_dia(dia, data, memoria, semana_rotina, hoje, nome, periodo=f["periodo"])
+                quando = f"{rotulo} {NOME_PERIODO.get(f['periodo'], f['periodo'])}"
+                return f"{quando} você tem: " + "; ".join(itens) if itens else f"{quando} não tem nada marcado"
             itens = _do_dia(dia, data, memoria, semana_rotina, hoje, nome)
             return f"{rotulo} você tem: " + "; ".join(itens) if itens else f"{rotulo} não tem nada marcado"
         linhas = []

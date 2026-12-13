@@ -341,6 +341,12 @@ def _incerteza(usou_sensor: bool) -> str:
             f"±{es.INCERTEZA_SENSOR['umid_pct']:g} % de umidade.")
 
 
+def recusar() -> dict:
+    """Resposta padrão para pergunta fora do assunto (nenhuma ação, nada gravado)."""
+    return {"resposta": _TEXTO_DESCONHECIDA, "origem_resposta": ORIGEM, "incerteza": _incerteza(False),
+            "intencao": "desconhecida"}
+
+
 def responder(texto, estado: dict, cfg: dict) -> dict:
     """Resposta provisória para a pergunta, a partir do estado montado por servidor/estado.montar_estado."""
     intencao = detectar_intencao(texto)

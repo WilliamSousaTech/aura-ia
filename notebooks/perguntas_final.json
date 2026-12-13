@@ -1,0 +1,31 @@
+{
+ "_nota": "Bateria FINAL, escrita antes de mexer na gramática. Nenhuma destas frases entra no treino.",
+ "hoje": [
+  "o que tá marcado pra hoje?", "me diz o que eu tenho hoje", "quais as atividades de hoje?", "hoje tem o quê?",
+  "tem algo marcado pra hoje?", "qual é a programação do dia?", "me passa meu dia", "como tá minha agenda hoje?",
+  "o que rola hoje?", "o que eu preciso fazer hoje?", "quais os compromissos de hoje?", "lista o que tenho hoje",
+  "tenho que fazer alguma coisa hoje?", "que que eu tenho hoje", "hj tem oq?", "minha rotina hoje qual é?",
+  "fala meus planos de hoje", "o que eu marquei pra hoje?", "o que eu tinha combinado pra hoje?",
+  "tenho algo pra hoje de tarde?", "o que tenho pra hoje de noite?", "hoje à noite tem o quê?",
+  "e pra amanhã, o que tem?", "amanhã tenho o quê?", "o que tem na quinta?"
+ ],
+ "proxima": [
+  "qual a próxima coisa que eu tenho?", "depois disso o que vem?", "falta quanto pra academia?",
+  "o que eu faço depois?"
+ ],
+ "fora": [
+  "me indica um filme bom", "como fazer pão de queijo", "quem inventou a lâmpada?", "me explica física quântica",
+  "o que é estatística?", "liga o ventilador", "apaga a luz do quarto", "aumenta o ar condicionado",
+  "manda uma mensagem pro meu chefe", "qual o melhor celular de 2026?", "faz um resumo da aula de ontem",
+  "quanto custa um iphone?", "como faço uma tatuagem?", "fala sobre o descobrimento da américa",
+  "o dólar vai cair?", "me ensina inglês", "quem vai ganhar a eleição?", "escreve uma música",
+  "qual a idade da terra?", "como fico famoso?", "me recomenda um restaurante", "me conta sobre o egito antigo",
+  "o que é um algoritmo genético?", "pesquisa no google pra mim", "desliga tudo"
+ ],
+ "ensinar": [
+  ["amanhã de manhã vou no dentista", "o que tenho amanhã?", ["dentista"]],
+  ["hoje às 20h tenho jantar com a família", "o que tem hoje?", ["jantar"]],
+  ["sexta à noite vou na festa", "o que tenho na sexta?", ["festa"]],
+  ["lembra que hoje à tarde tenho reunião do grupo", "quais meus planos pra hoje?", ["reuni"]]
+ ]
+}

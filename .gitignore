@@ -16,3 +16,7 @@ mlops/
 /data/processed
 /data/curated
 data/raw/*.jsonl
+
+# notebook do Colab: o treino opcional grava aqui (não versionar)
+modelo_colab/
+reports_colab/

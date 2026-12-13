@@ -16,6 +16,7 @@ my weekly routine and a short message from my phone, and answers *“what should
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
 ![ESP32](https://img.shields.io/badge/ESP32-IoT-E7352C?logo=espressif&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/WilliamSousaTech/aura-ia/blob/aura-v1.1-professor/notebooks/aura_professor.ipynb)
 
 [How it works](#how-it-works) · [Results](#results) · [MLOps](#mlops-lifecycle) · [Run it](#quick-start) · [Model card](docs/MODEL_CARD.md) · [Data card](docs/DATA_CARD.md) · [Roadmap](docs/ROADMAP.md) · [Português](docs/README.pt-BR.md)
 
@@ -130,6 +131,11 @@ Real-question accuracy went from 18/18 to **24/24** (6 new phrases, none in trai
 
 ## Quick start
 
+**Google Colab (no install, no credentials):** open
+[`notebooks/aura_professor.ipynb`](https://colab.research.google.com/github/WilliamSousaTech/aura-ia/blob/aura-v1.1-professor/notebooks/aura_professor.ipynb)
+and run the cells: chat with the real server, run the acceptance battery and, optionally, retrain from scratch on CPU.
+What changed in version 1.1 (branch `aura-v1.1-professor`): [`docs/VERSAO_1_1.md`](docs/VERSAO_1_1.md).
+
 **Try the trained model without any credentials** (in-memory database, password `demonstracao`):
 
 ```bash
@@ -144,7 +150,15 @@ pip install -r requirements.txt
 python -m servidor.demo "o que eu faço agora?" "qual a temperatura do quarto?"
 ```
 
-**Reproduce the training** (needs the Firebase credentials in `.env`):
+**Reproduce the training without credentials** (v1.1 default, `preparar.leituras: sinteticas` in `params.yaml`:
+simulated sensor readings + the grammar):
+
+```bash
+pip install -r requirements-treino.txt
+python -m coleta.preparar && python -m ia.experimentos && python -m ia.portao modelo/relatorio.json
+```
+
+**Reproduce the training with the real readings** (set `preparar.leituras: raw`; needs the Firebase credentials in `.env`):
 
 ```bash
 pip install -r requirements-treino.txt

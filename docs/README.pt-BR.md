@@ -7,6 +7,11 @@ O núcleo é um **Transformer decoder (estilo GPT) com pesos aleatórios no iní
 
 > Manual técnico completo (fiação, firmware, Firebase, servidor, testes da página): [`docs/OPERACAO.md`](OPERACAO.md).
 
+> **Rodar no Google Colab, sem instalar nada e sem senha:**
+> [abrir `notebooks/aura_professor.ipynb`](https://colab.research.google.com/github/WilliamSousaTech/aura-ia/blob/aura-v1.1-professor/notebooks/aura_professor.ipynb).
+> Conversa com o servidor real, roda a bateria de testes e, se quiser, treina o modelo do zero na CPU.
+> O que mudou na versão 1.1: [`VERSAO_1_1.md`](VERSAO_1_1.md).
+
 ## 1. Problema e usuário
 - **Usuário:** estudante (o próprio autor), pelo celular, em qualquer lugar.
 - **Problema:** saber como está o ambiente onde estuda e dorme (calor, ar seco, pouca luz), o que fazer a respeito,

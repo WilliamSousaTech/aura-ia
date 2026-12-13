@@ -1,5 +1,12 @@
 # Model card · Aura
 
+> **Version 1.1 (13 Dec 2026, branch `aura-v1.1-professor`).** Same architecture, retrained with a larger grammar
+> (day plans asked in many ways, more off-topic families) and **simulated** sensor readings instead of the private
+> ESP32 CSVs. 297,408 parameters, vocabulary 1,095, 3,000 steps, chosen run lr 3e-3. Test set: loss 0.1689,
+> intent 99.3 % (keywords 34.7 %), memory record exact 90.2 %, unseen off-topic refused 95 %, real phone questions
+> 23/24. Acceptance battery through the real server: see [`VERSAO_1_1.md`](VERSAO_1_1.md). The card below
+> describes the 01 Dec 2026 model (commit `3d50574`).
+
 ## Summary
 
 | | |

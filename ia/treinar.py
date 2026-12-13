@@ -42,8 +42,9 @@ from ia.vocab import Vocabulario, construir_vocabulario
 
 PASTA_PADRAO = "modelo"
 VERSAO_MODELO = c.VERSAO_FORMATO
-AVISO_PROTOTIPO = ("Protótipo de estudante em calibração. O texto de treino vem de uma gramática escrita pelos autores "
-                   "e das leituras reais do ESP32; o modelo não foi validado por especialista.")
+AVISO_PROTOTIPO = ("Protótipo de estudante em calibração. O texto de treino vem de uma gramática escrita pelos autores; "
+                   "as faixas do sensor vêm das leituras do ESP32 ou, sem elas, de leituras simuladas (ver o manifesto "
+                   "do conjunto); o modelo não foi validado por especialista.")
 
 
 # ======================================================================================
@@ -185,8 +186,10 @@ def _marcadores(contexto: Sequence[str]) -> set:
 # novo acerta exatamente os casos em que o anterior errou.
 PERGUNTAS_REAIS = (
     ("Agora estou em casa", "relato"), ("Agora estou na aula do Gabriel, mlops", "relato"),
-    ("Amanhã quais meus compromissos??", "agenda"), ("Hoje a noite tenho compromisso?", "agenda"),
-    ("Hoje a noite", "agenda"), ("Como estava a temperatura semana passada?", "outro_momento"),
+    # v1.1: "compromissos de um dia/período" passou a ser "semana" (lista o dia ou o período, com os planos guardados);
+    # "agenda" ficou só para "o que vem a seguir / quanto falta". Antes (01/12) estas três eram "agenda".
+    ("Amanhã quais meus compromissos??", "semana"), ("Hoje a noite tenho compromisso?", "semana"),
+    ("Hoje a noite", "semana"), ("Como estava a temperatura semana passada?", "outro_momento"),
     ("Como estava a temperatura ontem à tarde", "outro_momento"), ("O que é redes neurais", "desconhecida"),
     ("Na faculdade não é ventilador, é ar-condicionado", "comentario"), ("Obrigado!", "comentario"),
     ("Ola", "saudacao"), ("Como está a umidade?", "umidade"),

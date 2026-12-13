@@ -26,8 +26,9 @@ from ia import relatorios as rel
 from ia import treinar as tr
 from ia.rastreio import Rastreio
 
-HIPOTESE = ("Com os mesmos dados e 2000 passos, a taxa de aprendizado decide a qualidade: 1e-2 tende a oscilar, "
-            "1e-3 aprende devagar e 3e-3 equilibra velocidade e estabilidade (menor perda de validação).")
+# v1.1 (13/12/2026): hipótese registrada ANTES do treino. Em 28/11 venceu 3e-3 e em 01/12 venceu 1e-2, por menos de 2 %.
+HIPOTESE = ("Com a gramática maior e 3000 passos, 1e-2 e 3e-3 ficam próximas (diferença menor que 3 % na perda de "
+            "validação) e 1e-3 continua atrás, porque aprende devagar no mesmo número de passos.")
 PADRAO = {"passos": 2000, "lote": 64, "semente": 42, "n_embd": 64, "n_layer": 3, "n_head": 4, "dropout": 0.1,
           "experimentos": [{"nome": "lr_1e-2", "lr": 0.01}, {"nome": "lr_3e-3", "lr": 0.003},
                            {"nome": "lr_1e-3", "lr": 0.001}]}
