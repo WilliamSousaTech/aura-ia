@@ -8,7 +8,9 @@ com o Firebase trocado por um banco em memória. Serve para publicar um demo sem
 """
 import os
 
+# A Vercel procura um `app` no TOPO do arquivo (fora de if/else); sem isso o build falha com
+# FASTAPI_ENTRYPOINT_NOT_FOUND. O modo demonstração só troca o objeto depois.
+from servidor.app import app  # noqa: F401
+
 if os.environ.get("AURA_MODO", "").strip().lower() == "demo":
-    from servidor.demo import app  # noqa: F401
-else:
-    from servidor.app import app  # noqa: F401
+    from servidor.demo import app  # noqa: F401,F811
